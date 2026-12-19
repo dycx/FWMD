@@ -68,7 +68,7 @@ MB 按 1,000,000 字节计算。首屏依赖文末引用时，程序会等待定
 
 ## 验证与反馈
 
-当前仍为工程预览版。完整 CommonMark / GFM 一致性、Windows 实机内存、冷启动和高 DPI 流畅度仍在验证。已知限制包括复杂嵌套、HTML 合并单元格、双向文字与部分图表。详见[本轮测试与已知差异](docs/RENDERING.md)、[验收契约](docs/ACCEPTANCE.md)和[开发指南](docs/BUILD.md)。
+当前仍为工程预览版。完整 CommonMark / GFM 一致性、Windows 实机内存、冷启动和高 DPI 流畅度仍在验证。已知限制包括复杂嵌套、HTML 合并单元格、双向文字与部分图表。详见[本轮测试与已知差异](docs/RENDERING.md)、[Windows 实机验证结果与问题清单](docs/VALIDATION.md)、[验收契约](docs/ACCEPTANCE.md)和[开发指南](docs/BUILD.md)。
 
 遇到排版问题时，欢迎[提交 Issue](https://github.com/dycx/FWMD/issues/new)，附上最小复现文档、预期效果、截图、Windows 版本及显示缩放比例。公开提交前请移除敏感内容。
 
