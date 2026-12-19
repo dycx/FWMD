@@ -274,17 +274,23 @@ impl Canvas<'_> {
         }
     }
     fn logo(&mut self, x: i32, y: i32, d: i32) {
-        let c = self.c;
-        self.boxed(x, y, d, d, d / 4, c[5]);
-        let s = d as f32 / 28. / self.d as f32;
-        for (a, b, p, q) in [
-            (6., 20., 6., 8.),
-            (6., 8., 14., 14.),
-            (14., 14., 22., 8.),
-            (22., 8., 22., 20.),
-            (14., 14., 14., 21.),
-        ] {
-            self.stroke(x, y, (a * s, b * s, p * s, q * s), 2. * s, c[0]);
+        let n = d.clamp(1, 256) as usize;
+        let key = crate::paint::Key::Logo(n);
+        let cache = &mut self.fonts.cache;
+        let Some(pixels) = cache.get::<Vec<u32>>(key).or_else(|| {
+            let pixels = crate::icon::raster(n);
+            let bytes = pixels.capacity() * 4;
+            cache.put(key, pixels, bytes)
+        }) else {
+            return;
+        };
+        for (i, &pixel) in pixels.iter().enumerate() {
+            self.tint(
+                x + (i % n) as i32,
+                y + (i / n) as i32,
+                pixel & 0xffffff,
+                (pixel >> 24) as f32 / 255.,
+            );
         }
     }
     pub fn elide(&mut self, s: &str, x: i32, y: i32, size: i32, color: u32, width: i32, style: u8) {

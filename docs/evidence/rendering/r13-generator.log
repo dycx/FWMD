@@ -1,0 +1,8 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s
+     Running unittests src/main.rs (tools/target/debug/build/moread-corpus/ffd88d956a6b3ae0/out/moread_corpus-ffd88d956a6b3ae0)
+
+running 2 tests
+test same_body_only_definition_offsets_differ ... ok
+test deterministic ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s

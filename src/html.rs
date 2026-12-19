@@ -32,28 +32,67 @@ pub fn anchor(line: &str) -> Option<&str> {
 
 #[derive(Clone, Copy)]
 pub enum Inline {
-    Code,
-    EndCode,
     Break,
+    Wrapper,
+    Style(u8, bool),
 }
 
-/// Call only for InlineHtml events. Escaped tags, Markdown code spans and
-/// code blocks never pass through this function.
-pub fn inline(tag: &str) -> Option<Inline> {
-    let name = tag.strip_prefix('<')?.strip_suffix('>')?.trim_end();
-    if name.eq_ignore_ascii_case("code") || name.eq_ignore_ascii_case("kbd") {
-        Some(Inline::Code)
-    } else if name.eq_ignore_ascii_case("/code") || name.eq_ignore_ascii_case("/kbd") {
-        Some(Inline::EndCode)
-    } else if name
-        .strip_suffix('/')
-        .unwrap_or(name)
-        .trim_end()
-        .eq_ignore_ascii_case("br")
-    {
-        Some(Inline::Break)
+/// Keep HTML styling separate from Markdown. An inner closing tag must
+/// preserve styles contributed by its parent and by Markdown emphasis.
+#[derive(Default)]
+pub struct Styles {
+    depth: [u16; 4],
+    pub bits: u8,
+    pub comment: bool,
+}
+impl Styles {
+    pub fn apply(&mut self, bit: u8, closing: bool) {
+        let depth = &mut self.depth[bit.trailing_zeros() as usize];
+        if closing {
+            *depth = depth.saturating_sub(1);
+        } else {
+            *depth = depth.saturating_add(1);
+        }
+        if *depth > 0 {
+            self.bits |= bit;
+        } else {
+            self.bits &= !bit;
+        }
+    }
+}
+
+/// Use only for HTML events. Escapes and code examples stay literal.
+pub fn inline(input: &str) -> Option<Inline> {
+    if input.starts_with("<!--") && input.ends_with("-->") {
+        return Some(Inline::Wrapper);
+    }
+    let (key, attrs, rest) = tag(input)?;
+    if !rest.is_empty() {
+        return None;
+    }
+    let end = key.starts_with('/');
+    let name = key.strip_prefix('/').unwrap_or(key);
+    let bit = match name.to_ascii_lowercase().as_str() {
+        "br" if !end => return Some(Inline::Break),
+        "code" | "kbd" => 2,
+        "b" | "strong" => 1,
+        "i" | "em" => 4,
+        "s" | "del" | "strike" => 8,
+        "span" | "ins" | "u" | "small" | "mark" => return Some(Inline::Wrapper),
+        "a" if attrs.trim().is_empty()
+            || attrs
+                .trim_start()
+                .split_once('=')
+                .is_some_and(|(k, _)| k.trim_end().eq_ignore_ascii_case("href")) =>
+        {
+            return Some(Inline::Wrapper);
+        }
+        _ => return None,
+    };
+    if input.ends_with("/>") {
+        Some(Inline::Wrapper)
     } else {
-        None
+        Some(Inline::Style(bit, end))
     }
 }
 

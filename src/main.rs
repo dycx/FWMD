@@ -1,6 +1,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 mod budget;
 mod html;
+mod icon;
 mod index;
 mod layout;
 mod media;
@@ -65,6 +66,7 @@ struct Reader {
     fonts: Fonts,
     tab_start: usize,
     scroll: i32,
+    painted: Option<(usize, i32)>,
     has_media: bool,
     hover: Action,
 }
@@ -91,6 +93,7 @@ impl Default for Reader {
             fonts: Fonts::new(),
             tab_start: 0,
             scroll: 0,
+            painted: None,
             has_media: false,
             hover: Action::None,
         }
@@ -114,6 +117,7 @@ impl Reader {
             .cache
             .reset(self.doc.as_ref().is_none_or(|d| d.src.stamp.len < 100000));
         self.scroll = 0;
+        self.painted = None;
         self.has_media = false;
     }
     fn draw(&mut self, p: &mut [u32], w: i32, h: i32, d: f64, dark: bool) {
@@ -142,7 +146,11 @@ impl Reader {
             .min(self.active)
             .max((self.active + 1).saturating_sub(limit));
         let scroll = std::mem::take(&mut self.scroll);
+        // A drag and a wheel event can arrive before the same redraw.
+        // Copy scanlines only if they came from the expected document position.
+        let origin = self.painted.take();
         let partial = scroll != 0
+            && origin == Some((self.first, self.delta.saturating_sub(scroll)))
             && !self.has_media
             && scroll.unsigned_abs() < (h - bar).max(0) as u32 / 2
             && self
@@ -374,6 +382,7 @@ impl Reader {
         if partial {
             c.rect(w - c.u(12), top, c.u(12), h - top, col[0]);
         }
+        self.painted = Some((self.first, self.delta));
         let sh = c.u(38).min(h - top);
         let pos = top
             + ((h - top - sh) as f64 * self.first as f64
@@ -716,6 +725,8 @@ impl App {
             if d.partial() {
                 self.pending_seek = Some(pct)
             }
+            self.r.scroll = 0;
+            self.r.painted = None;
             self.r.first = d.seek(pct);
             self.r.delta = 0;
         }
@@ -895,15 +906,22 @@ impl ApplicationHandler<Msg> for App {
         if self.window.is_some() {
             return;
         }
-        let w = Arc::new(
-            l.create_window(
-                Window::default_attributes()
-                    .with_title("墨阅 · MoRead")
-                    .with_inner_size(PhysicalSize::new(1280, 800))
-                    .with_min_inner_size(winit::dpi::LogicalSize::new(420, 300)),
-            )
-            .unwrap(),
-        );
+        let attrs = Window::default_attributes()
+            .with_title("墨阅 · MoRead")
+            .with_inner_size(PhysicalSize::new(1280, 800))
+            .with_min_inner_size(winit::dpi::LogicalSize::new(420, 300));
+        #[cfg(windows)]
+        let attrs = {
+            use winit::platform::windows::WindowAttributesExtWindows;
+            attrs
+                .with_window_icon(platform::icon(1., 16))
+                .with_taskbar_icon(platform::icon(1., 32))
+        };
+        let w = Arc::new(l.create_window(attrs).unwrap());
+        #[cfg(windows)]
+        if w.scale_factor() != 1. {
+            platform::update_icons(&w, w.scale_factor());
+        }
         sample("window");
         let ctx = Context::new(w.clone()).unwrap();
         self.surface = Some(Surface::new(&ctx, w.clone()).unwrap());
@@ -921,6 +939,7 @@ impl ApplicationHandler<Msg> for App {
             self.presented = None;
         }
         self.r.scroll = 0;
+        self.r.painted = None;
         match e {
             Msg::Changed(pending) => {
                 let files = std::mem::take(&mut *pending.lock().unwrap());
@@ -1016,12 +1035,17 @@ impl ApplicationHandler<Msg> for App {
                 | WindowEvent::CursorMoved { .. }
         ) {
             self.r.scroll = 0;
+            self.r.painted = None;
         }
         if platform::change(&e) {
             self.r.reset()
         }
         match e {
             WindowEvent::CloseRequested => return l.exit(),
+            #[cfg(windows)]
+            WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
+                platform::update_icons(&win, scale_factor)
+            }
             WindowEvent::Resized(_) => {
                 #[cfg(target_os = "macos")]
                 if self
@@ -1251,7 +1275,7 @@ impl ApplicationHandler<Msg> for App {
                 if b.age() != 1 {
                     self.r.scroll = 0
                 }
-                let damage = self.r.scroll != 0 && self.r.doc.is_some();
+                let damage = self.r.scroll != 0 && self.r.painted.is_some() && self.r.doc.is_some();
                 self.r
                     .draw(&mut b, sz.width as i32, sz.height as i32, dpi, dark);
                 // A missing forward reference can still resolve at EOF. Never
@@ -1696,6 +1720,95 @@ mod stress_tests {
 mod more {
     use super::*;
     #[test]
+    #[ignore = "requires the generated mixed-01.md"]
+    fn quote_drag_pixels() {
+        use std::io::{BufRead, BufReader};
+        let _session = crate::budget::reader_session();
+        let path = std::env::var_os("MOREAD_MIXED")
+            .map_or_else(|| PathBuf::from("corpus/mixed-01.md"), PathBuf::from);
+        let mut input = BufReader::new(std::fs::File::open(&path).unwrap());
+        let mut line = String::new();
+        let mut offset = 0;
+        loop {
+            line.clear();
+            let n = input.read_line(&mut line).unwrap();
+            assert_ne!(n, 0, "missing section");
+            if line.contains("第 03419 节") {
+                break;
+            }
+            offset += n;
+        }
+        let mut doc = Doc::new(Source::open(&path).unwrap(), || false).unwrap();
+        let section = doc.locate(offset as u64);
+        eprintln!("section offset={offset} row={section}");
+        let mut r = Reader::default();
+        r.tabs.push(Tab {
+            name: "mixed-01.md".into(),
+            path,
+            ..Default::default()
+        });
+        r.doc = Some(doc);
+        let (w, h) = (1280, 800);
+        let mut buf = vec![0; (w * h) as usize];
+        let mut full = buf.clone();
+        std::fs::create_dir_all("runs/quote").unwrap();
+        for (dpi, dark) in [(1., false), (1.25, true), (1.5, false), (2., true)] {
+            r.reset();
+            for pct in [0.0, 0.72, 0.93, 0.01, 0.85] {
+                r.first = r.doc.as_ref().unwrap().seek(pct);
+                r.delta = 0;
+                r.draw(&mut buf, w, h, dpi, dark);
+            }
+            r.first = section;
+            r.delta = 0;
+            for dy in [0, 17, 48, -31, -21, 95, -87] {
+                r.delta += dy;
+                r.scroll = dy;
+                r.draw(&mut buf, w, h, dpi, dark);
+                full.fill(0);
+                r.draw(&mut full, w, h, dpi, dark);
+                let different = buf.iter().zip(&full).filter(|(a, b)| a != b).count();
+                assert_eq!(different, 0, "section 03419 dpi={dpi} dy={dy}");
+                if dy == 0 {
+                    // A full redraw can repeat the same layout bug. Check
+                    // that the checkbox is actually below the quote bar.
+                    let palette = if dark { DARK } else { LIGHT };
+                    let unit = |n: f64| (dpi * n).round() as i32;
+                    let aside = if w >= unit(640.) { unit(246.) } else { 0 };
+                    let col =
+                        aside + (w - aside - (w - aside - unit(60.)).clamp(50, unit(900.))) / 2;
+                    let mut edge = buf
+                        .chunks_exact(w as usize)
+                        .enumerate()
+                        // The next section may have its own quote in this frame.
+                        .skip(unit(100.) as usize)
+                        .take(unit(110.) as usize)
+                        .map(|(y, row)| (y, row[col as usize]));
+                    let bar_end = edge
+                        .clone()
+                        .filter(|&(_, c)| c == palette[5])
+                        .map(|v| v.0)
+                        .next_back()
+                        .unwrap();
+                    let check_top = edge.find(|&(_, c)| c == palette[7]).unwrap().0;
+                    assert!(bar_end < check_top, "bar={bar_end} checkbox={check_top}");
+                    let bytes: Vec<_> = buf
+                        .iter()
+                        .flat_map(|p| p.to_be_bytes().into_iter().skip(1))
+                        .collect();
+                    image::save_buffer(
+                        format!("runs/quote/03419-{dpi}.png"),
+                        &bytes,
+                        w as u32,
+                        h as u32,
+                        image::ColorType::Rgb8,
+                    )
+                    .unwrap();
+                }
+            }
+        }
+    }
+    #[test]
     fn retained_pixels() {
         let _session = crate::budget::reader_session();
         let mut f = tempfile::NamedTempFile::new().unwrap();
@@ -1717,7 +1830,12 @@ mod more {
             r.reset();
             let mut buf = vec![0; (w * h) as usize];
             r.draw(&mut buf, w, h, d, theme);
-            for dy in [20, 20, 53, 80, -20, 118, -72, -30] {
+            for dy in [20, 20, 53, 80, -20, 118, -72, -30, 29] {
+                if dy == 29 {
+                    // Simulate a scrollbar seek coalesced with a wheel step.
+                    r.first = 317;
+                    r.delta = 0;
+                }
                 r.delta += dy;
                 r.scroll = dy;
                 r.draw(&mut buf, w, h, d, theme);

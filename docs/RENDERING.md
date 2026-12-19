@@ -1,6 +1,6 @@
 # 墨阅 · 渲染验证和性能记录
 
-本轮基线为 [R8](https://github.com/dycx/FWMD/tree/14db590a535540b3b51f2c7549a50e32b0921c02)。最终 R12 的 [Windows 单文件](../dist/MoRead.exe) 为 14,443,520 字节，较 R8 增加 32,256 字节。SHA-256 为 `b0c26051a0a1d648310aa1f2c8c83996b28b71c0264721cb0f4bd7eaeb618406`。已检查 [x64 GUI、静态 CRT 构建](evidence/rendering/r12-win.log)、[导入表](evidence/rendering/r12-pe.log)和[四项资源](evidence/rendering/r12-resources.log)。软件未签名。
+本轮基线为 [R8](https://github.com/dycx/FWMD/tree/14db590a535540b3b51f2c7549a50e32b0921c02)。最终 R12 的 [Windows 单文件](https://github.com/dycx/FWMD/blob/e47b28ed1c51efa853d868de3e440e66da5e51ed/dist/MoRead.exe) 为 14,443,520 字节，较 R8 增加 32,256 字节。SHA-256 为 `b0c26051a0a1d648310aa1f2c8c83996b28b71c0264721cb0f4bd7eaeb618406`。已检查 [x64 GUI、静态 CRT 构建](evidence/rendering/r12-win.log)、[导入表](evidence/rendering/r12-pe.log)和[四项资源](evidence/rendering/r12-resources.log)。软件未签名。
 
 所有窗口测量来自 macOS arm64。Windows 真机的冷启动、WMI 内存、实际呈现帧率、字体及跨屏 DPI 仍待验证。复现方式见[构建与测试](BUILD.md)。
 

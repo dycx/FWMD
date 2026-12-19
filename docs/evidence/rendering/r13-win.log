@@ -1,0 +1,16 @@
+   Compiling moread v0.1.0
+    Finished `release` profile [optimized] target(s) in 5.41s
+  Name: advapi32.dll
+  Name: api-ms-win-core-synch-l1-2-0.dll
+  Name: bcryptprimitives.dll
+  Name: dwmapi.dll
+  Name: gdi32.dll
+  Name: imm32.dll
+  Name: KERNEL32.dll
+  Name: ntdll.dll
+  Name: ole32.dll
+  Name: shell32.dll
+  Name: user32.dll
+  Name: uxtheme.dll
+ 14772736 dist/MoRead.exe
+1a4be89d51577367712bc8629e7b010d12d781a9b3339690e72ee16c60cb8b35  dist/MoRead.exe

@@ -1,0 +1,6 @@
+admission_peak=2384417 denied=0 rust_live=4278416 rust_peak=4367129 SOURCE=0 INDEX=0 PAGED_INDEX=0 CACHE=287265 SEARCH=0 QUEUES=1048576 DRAW=1048576 WORK=0 PAGES=0 frame=4096000 media_max_requested=0 media_overruns=0 media_rejected=0
+blank 99824 KiB peak of final 10 samples
+admission_peak=19355770 denied=0 rust_live=4478540 rust_peak=8591147 SOURCE=1288 INDEX=195456 PAGED_INDEX=0 CACHE=309426 SEARCH=0 QUEUES=1048576 DRAW=1048576 WORK=16777216 PAGES=0 frame=4096000 media_max_requested=127979 media_overruns=0 media_rejected=0
+small 105952 KiB peak of final 10 samples
+admission_peak=34491158 denied=0 rust_live=16995431 rust_peak=21108038 SOURCE=11837617 INDEX=3481600 PAGED_INDEX=0 CACHE=322341 SEARCH=0 QUEUES=1048576 DRAW=1048576 WORK=16777216 PAGES=0 frame=4096000 media_max_requested=127979 media_overruns=0 media_rejected=0
+mixed-01 117952 KiB peak of final 10 samples

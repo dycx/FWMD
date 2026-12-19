@@ -33,14 +33,20 @@ struct Slot {
     h: i32,
     job: Job,
 }
+struct QuoteBand {
+    left: i32,
+    right: i32,
+    top: i32,
+    bottom: i32,
+    accent: u8,
+}
 #[derive(Default)]
 pub struct Row {
     slots: Vec<Slot>,
     glyphs: Vec<Mark>,
     pub h: i32,
     pub kind: u16,
-    pub quote: bool,
-    accent: u8,
+    quotes: Vec<QuoteBand>,
     pub label: String,
     pub at: u64,
     pub links: Vec<(i32, i32, i32, String)>,
@@ -240,17 +246,26 @@ impl Flow<'_> {
             off += n as u16;
         }
     }
-    fn raw_html(&mut self, source: &str) {
+    fn raw_html(&mut self, source: &str, styles: &mut html::Styles) {
         let base = self.at;
         let mut s = source;
         let mut strong = false;
         while !s.is_empty() {
+            if styles.comment || s.starts_with("<!--") {
+                if let Some((_, rest)) = s.split_once("-->") {
+                    styles.comment = false;
+                    s = rest;
+                    continue;
+                }
+                styles.comment = true;
+                break;
+            }
             self.at = base.saturating_add((source.len() - s.len()) as u16);
             if !s.starts_with('<') {
                 let n = s.find('<').unwrap_or(s.len());
                 let text = &s[..n];
                 if !text.trim().is_empty() {
-                    self.text(text, self.color, strong as u8);
+                    self.text(text, self.color, self.style | styles.bits | strong as u8);
                 }
                 s = &s[n..];
                 continue;
@@ -259,8 +274,18 @@ impl Flow<'_> {
                 self.text(s, self.color, self.style);
                 break;
             };
-            match key {
-                "img" | "IMG" => {
+            let tag = &s[..s.len() - rest.len()];
+            if let Some(inline) = html::inline(tag) {
+                match inline {
+                    Inline::Break => self.nl(),
+                    Inline::Style(bit, end) => styles.apply(bit, end),
+                    Inline::Wrapper => {}
+                }
+                s = rest;
+                continue;
+            }
+            match key.to_ascii_lowercase().as_str() {
+                "img" => {
                     if self.x > self.left {
                         self.x += self.size;
                     }
@@ -272,7 +297,7 @@ impl Flow<'_> {
                     }
                     self.text(label, 5, 1);
                 }
-                "br" | "br/" | "hr" => self.nl(),
+                "hr" => self.nl(),
                 "tr" | "p" | "summary" | "div" => {
                     if self.x > self.left {
                         self.nl()
@@ -285,14 +310,50 @@ impl Flow<'_> {
                     }
                     strong = key == "th";
                 }
-                "b" | "strong" => strong = true,
-                "/b" | "/strong" | "/summary" | "/th" => strong = false,
+                "/summary" | "/th" => strong = false,
+                "pre" => styles.apply(2, false),
+                "/pre" => styles.apply(2, true),
+                "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
+                    self.block_start();
+                    styles.apply(1, false);
+                }
+                "/h1" | "/h2" | "/h3" | "/h4" | "/h5" | "/h6" => {
+                    styles.apply(1, true);
+                    self.block_start();
+                }
+                "!doctype" => {}
                 "details" | "/details" | "/p" | "/div" | "table" | "/table" | "tbody"
                 | "/tbody" | "thead" | "/thead" | "/td" | "/tr" | "center" | "/center" => {}
                 _ => self.text(&s[..s.len() - rest.len()], self.color, self.style),
             }
             s = rest;
         }
+    }
+    // A streaming row may contain multiple Markdown blocks. Never rewind
+    // a nonempty line when restoring its parent container's indentation.
+    fn block_start(&mut self) {
+        if self.x > self.left || self.r.slots.last().is_some_and(|s| s.y + s.h > self.y) {
+            self.nl();
+        }
+        self.x = self.left;
+    }
+    fn list_marker(&mut self, number: Option<u64>, task: Option<bool>) {
+        let start = self.x;
+        if let Some(checked) = task {
+            self.text(
+                if checked { "☑" } else { "☐" },
+                if checked { 7 } else { 3 },
+                1,
+            );
+            self.x = start + self.size * 5 / 4;
+        } else if let Some(n) = number {
+            self.text(&format!("{n}. "), 5, 0);
+        } else {
+            self.text("•", 5, 32);
+            self.x = start + self.size;
+        }
+        // Continuation lines align with the body, even for checked items.
+        self.left = self.x.min((self.right - self.size * 2).max(0));
     }
     fn markdown(&mut self, t: &str, doc: &mut Doc) {
         self.markdown_part(t, doc, 0..t.len(), None)
@@ -319,13 +380,26 @@ impl Flow<'_> {
         let mut link = None;
 
         let mut list = Vec::new();
-        let mut item = false;
+        let mut quotes = Vec::new();
+        let mut marker = None;
         let mut img = false;
-        let mut html_code = 0usize;
+        let mut inline_styles = html::Styles::default();
+        let mut block_styles = html::Styles::default();
         let mut notes = Vec::new();
         let mut consumed = 0;
         for (e, p) in parser.into_offset_iter() {
-            // Read the preceding slice's opening code tag even when the
+            // A loose item can start with a Paragraph before TaskListMarker.
+            // Wait for the parser's decision instead of matching "[x]" in bytes.
+            if !matches!(e, E::Start(T::Paragraph))
+                && let Some(number) = marker.take()
+            {
+                if let E::TaskListMarker(checked) = e {
+                    self.list_marker(number, Some(checked));
+                    continue;
+                }
+                self.list_marker(number, None);
+            }
+            // Read the preceding slice's opening tag even when the
             // opener itself is clipped. Styles are local to this flow/cell.
             if let E::InlineHtml(tag) = &e
                 && !img
@@ -334,21 +408,15 @@ impl Flow<'_> {
             {
                 let visible = p.start >= clip.start;
                 match tag {
-                    Inline::Code => {
-                        if visible && html_code == 0 {
-                            self.x += 3;
-                        }
-                        html_code += 1;
-                    }
-                    Inline::EndCode if html_code > 0 => {
-                        html_code -= 1;
-                        if visible && html_code == 0 {
+                    Inline::Style(bit, end) => {
+                        let before = inline_styles.bits;
+                        inline_styles.apply(bit, end);
+                        if visible && (before ^ inline_styles.bits) & 2 != 0 {
                             self.x += 3;
                         }
                     }
-                    Inline::EndCode => {}
                     Inline::Break if visible => self.nl(),
-                    Inline::Break => {}
+                    Inline::Break | Inline::Wrapper => {}
                 }
                 continue;
             }
@@ -362,7 +430,7 @@ impl Flow<'_> {
                 E::Text(_) if p.end <= consumed => {}
                 E::Text(ref text)
                     if !img
-                        && html_code == 0
+                        && inline_styles.bits & 2 == 0
                         && text.as_ref() == "*"
                         && p.start >= clip.start
                         && let Some((span, n)) = html::emphasis(t, p.start)
@@ -373,7 +441,7 @@ impl Flow<'_> {
                     self.text(
                         &t[span],
                         self.color,
-                        self.style | if n == 2 { 1 } else { 4 },
+                        self.style | inline_styles.bits | if n == 2 { 1 } else { 4 },
                     );
                 }
                 E::Start(T::Strong) => self.style |= 1,
@@ -425,82 +493,97 @@ impl Flow<'_> {
                     }
                 }
                 E::End(End::Image) => img = false,
-                E::Start(T::Paragraph) if self.r.quote && self.x > self.left => self.nl(),
+                E::Start(T::Paragraph) if !quotes.is_empty() || !list.is_empty() => {
+                    self.block_start();
+                }
                 E::Start(T::BlockQuote(kind)) => {
-                    if !self.r.quote && self.r.glyphs.is_empty() {
+                    self.block_start();
+                    let (title, accent) = match kind {
+                        Some(k) => {
+                            use pulldown_cmark::BlockQuoteKind::*;
+                            match k {
+                                Note => ("Note", 5),
+                                Tip => ("Tip", 7),
+                                Important => ("Important", 11),
+                                Warning => ("Warning", 8),
+                                Caution => ("Caution", 8),
+                            }
+                        }
+                        None => ("", 5),
+                    };
+                    // Stop adding decoration before pathological nesting
+                    // consumes the column. Keep parsing all nested contents.
+                    let band = if quotes.len() < 8 && self.right - self.left > 4 * self.size {
+                        let index = self.r.quotes.len();
+                        self.r.quotes.push(QuoteBand {
+                            left: self.left,
+                            right: self.right,
+                            top: self.y,
+                            bottom: self.y,
+                            accent,
+                        });
+                        self.left += self.size;
+                        self.right -= self.size;
+                        self.x = self.left;
                         self.y += self.size / 2;
-                        self.right = (self.right - self.size).max(2 * self.size);
-                    }
-                    self.r.quote = true;
-                    self.color = 2;
-                    self.left = self.size;
-                    if self.x > 0 {
-                        self.nl();
-                    }
-                    self.x = self.left;
-                    if let Some(k) = kind {
-                        use pulldown_cmark::BlockQuoteKind::*;
-                        let (title, accent) = match k {
-                            Note => ("Note", 5),
-                            Tip => ("Tip", 7),
-                            Important => ("Important", 11),
-                            Warning => ("Warning", 8),
-                            Caution => ("Caution", 8),
-                        };
-                        self.r.accent = accent;
+                        Some(index)
+                    } else {
+                        None
+                    };
+                    quotes.push(band);
+                    if kind.is_some() && p.start >= clip.start {
                         self.text(title, accent, 1);
                         self.nl();
                     }
                 }
-                E::Start(T::List(n)) => list.push(if list.is_empty() {
-                    ordinal.take().or(n)
-                } else {
-                    n
-                }),
+                E::End(End::BlockQuote(_)) => {
+                    if let Some(Some(i)) = quotes.pop() {
+                        let band = &mut self.r.quotes[i];
+                        band.bottom = self.y + self.lh + self.size / 4;
+                        self.left = band.left;
+                        self.right = band.right;
+                        self.y += self.size / 2;
+                    }
+                }
+                E::Start(T::List(n)) => {
+                    let next = if list.is_empty() {
+                        ordinal.take().or(n)
+                    } else {
+                        n
+                    };
+                    list.push((self.left, next));
+                }
                 E::End(End::List(_)) => {
-                    list.pop();
+                    if let Some((left, _)) = list.pop() {
+                        self.left = left;
+                    }
                 }
                 E::Start(T::Item) => {
-                    self.left = (self.size * (list.len() as i32 - 1).max(0))
-                        .min((self.right - 5 * self.size).max(0));
-                    if item {
-                        self.nl()
-                    } else {
-                        self.x = self.left
+                    if let Some((left, next)) = list.last_mut() {
+                        self.left = *left;
+                        self.block_start();
+                        if p.start >= clip.start {
+                            marker = Some(*next);
+                        }
+                        if let Some(n) = next {
+                            *n = n.saturating_add(1);
+                        }
                     }
-                    item = true;
-                    let task = t.get(p.start..).is_some_and(|v| {
-                        v.get(2..).is_some_and(|s| {
-                            s.starts_with("[ ]") || s.starts_with("[x]") || s.starts_with("[X]")
-                        })
-                    });
-                    if task {
-                    } else if let Some(Some(n)) = list.last_mut() {
-                        let s = format!("{}. ", *n);
-                        *n = n.saturating_add(1);
-                        self.text(&s, 5, 0)
-                    } else {
-                        self.text("•  ", 5, 1)
-                    }
-                    self.left = self.x.min((self.right - self.size * 2).max(0));
                 }
-                E::TaskListMarker(v) => {
-                    self.text(if v { "☑ " } else { "☐ " }, if v { 7 } else { 3 }, 1);
-                    self.x += self.size / 3;
-                }
+                E::Start(T::HtmlBlock) => block_styles = html::Styles::default(),
                 E::Html(s) if !img && p.start >= clip.start && p.end <= clip.end => {
-                    self.raw_html(&s)
+                    self.raw_html(&s, &mut block_styles)
                 }
                 E::InlineHtml(s)
                     if !img && s.get(..4).is_some_and(|v| v.eq_ignore_ascii_case("<img")) =>
                 {
-                    self.raw_html(&s)
+                    self.raw_html(&s, &mut inline_styles)
                 }
                 E::InlineHtml(s) | E::Html(s) | E::Text(s) if !img => {
-                    let (color, style) = if html_code > 0 {
-                        (8, 2 | 16)
+                    let (color, style) = if inline_styles.bits & 2 != 0 {
+                        (8, inline_styles.bits | 16)
                     } else {
-                        (self.color, self.style)
+                        (self.color, self.style | inline_styles.bits)
                     };
                     if t.get(p.clone()) == Some(&*s) {
                         self.text(
@@ -655,8 +738,7 @@ pub fn row(doc: &mut Doc, i: usize, fonts: &mut Fonts, size: i32, width: i32) ->
         glyphs: Vec::new(),
         h: 0,
         kind,
-        quote: false,
-        accent: 5,
+        quotes: Vec::new(),
         label: String::new(),
         at: pos,
         links: vec![],
@@ -826,21 +908,14 @@ pub fn row(doc: &mut Doc, i: usize, fonts: &mut Fonts, size: i32, width: i32) ->
         _ if doc.src.stamp.tier() == 3 => f.text(t, 2, 2),
         _ => f.markdown(t, doc),
     }
-    f.r.h = f.y
-        + f.lh
-        + if f.r.quote {
-            size
-        } else if head {
-            size / 2
-        } else {
-            size / 4
-        };
+    f.r.h = f.y + f.lh + if head { size / 2 } else { size / 4 };
     let r = f.r;
     let n = r.slots.capacity() * std::mem::size_of::<Slot>()
         + r.slots
             .iter()
             .map(|s| s.job.text.capacity() + s.job.root.capacity())
             .sum::<usize>()
+        + r.quotes.capacity() * std::mem::size_of::<QuoteBand>()
         + r.glyphs.capacity() * std::mem::size_of::<Mark>()
         + r.label.capacity()
         + r.links.capacity() * 64
@@ -870,18 +945,18 @@ pub fn paint(
 ) {
     let col = c.c;
     let head = (1..=6).contains(&r.kind);
-    if r.quote {
-        let accent = col[r.accent as usize];
-        let inset = size / 4;
+    for band in &r.quotes {
+        let accent = col[band.accent as usize];
+        let height = band.bottom - band.top;
         c.boxed(
-            x,
-            y + inset,
-            w,
-            r.h - 2 * inset,
+            x + band.left,
+            y + band.top,
+            band.right - band.left,
+            height,
             c.u(6),
             blend(col[0], accent, if col == DARK { 28 } else { 14 }),
         );
-        c.boxed(x, y + inset, c.u(3), r.h - 2 * inset, c.u(1), accent)
+        c.boxed(x + band.left, y + band.top, c.u(3), height, c.u(1), accent);
     }
     match r.kind {
         RULE => c.rect(x, y + r.h / 2, w, c.u(1), col[4]),
@@ -959,6 +1034,19 @@ pub fn paint(
         if a > c.bottom || a + m.sz * 2 < c.top {
             continue;
         }
+        if m.style == 32 && m.ch == '•' {
+            // Use a geometric dot so fallback fonts cannot swallow the marker.
+            let d = (m.sz / 3).max(3);
+            c.boxed(
+                x + m.x + m.sz / 8,
+                a + m.sz / 2,
+                d,
+                d,
+                d / 2,
+                col[m.color as usize],
+            );
+            continue;
+        }
         let g = c.fonts.by_id(m.ch, m.sz, m.style, m.gid);
         let xx = x + m.x;
         let color = if head {
@@ -1031,6 +1119,75 @@ mod regressions {
         r.glyphs.iter().map(|m| m.ch).collect()
     }
     #[test]
+    fn quote_list_geometry() {
+        let _session = crate::budget::reader_session();
+        let mut f = Fonts::new();
+        for prefix in ["", "> 段落\n"] {
+            for tail in ["".to_owned(), "\nbody\n".repeat(18000)] {
+                let mut d = indexed(&format!("{prefix}> - 甲\n> - 乙\n{tail}"));
+                f.cache.reset(true);
+                let r = row(&mut d, 0, &mut f, 16, 750);
+                let marks = |ch| *r.glyphs.iter().find(|m| m.ch == ch).unwrap();
+                let dots: Vec<_> = r.glyphs.iter().filter(|m| m.ch == '•').collect();
+                assert_eq!(dots.len(), 2);
+                for (dot, ch) in dots.iter().zip(['甲', '乙']) {
+                    assert!(dot.x >= 16 && dot.x + 12 <= marks(ch).x);
+                    assert_eq!(dot.y, marks(ch).y);
+                }
+                assert!(marks('甲').y + 16 <= marks('乙').y);
+                if !prefix.is_empty() {
+                    assert!(marks('段').y + 16 <= marks('甲').y);
+                }
+            }
+        }
+    }
+    #[test]
+    fn quote_then_task_geometry() {
+        let _session = crate::budget::reader_session();
+        let mut f = Fonts::new();
+        for tail in ["".to_owned(), "\nbody\n".repeat(18000)] {
+            let mut d = indexed(&format!(
+                "> 引用与任务列表 [链接][end]\n- [x] 已阅读\n- 其他\n\n[end]: #here\n{tail}"
+            ));
+            f.cache.reset(true);
+            let mut y = 0;
+            let mut positions = Vec::new();
+            for i in 0..d.total.min(3) {
+                let r = row(&mut d, i, &mut f, 24, 740);
+                for band in &r.quotes {
+                    assert!(
+                        r.glyphs
+                            .iter()
+                            .filter(|m| matches!(m.ch, '☑' | '其'))
+                            .all(|m| m.y >= band.bottom)
+                    );
+                }
+                positions.extend(r.glyphs.iter().map(|m| (m.ch, m.x, m.y + y)));
+                y += r.h;
+            }
+            let mark = |ch| *positions.iter().find(|m| m.0 == ch).unwrap();
+            assert!(mark('☑').2 >= mark('引').2 + 24);
+            assert_eq!(mark('☑').1, 0);
+            assert!(mark('已').1 >= 24);
+            assert_eq!(mark('☑').2, mark('已').2);
+            assert!(mark('其').2 >= mark('已').2 + 24);
+        }
+    }
+    #[test]
+    fn nested_quote_list_restores_margins() {
+        let _session = crate::budget::reader_session();
+        let mut f = Fonts::new();
+        let mut doc = indexed("> 1. [x] 甲\n>    - 乙\n> 2. 丙\n>\n> 后文\n");
+        let r = row(&mut doc, 0, &mut f, 16, 400);
+        let mark = |ch| *r.glyphs.iter().find(|m| m.ch == ch).unwrap();
+        assert_eq!(mark('☑').x, 16);
+        assert!(mark('乙').x > mark('甲').x);
+        assert_eq!(mark('2').x, 16);
+        assert_eq!(mark('后').x, 16);
+        assert!(mark('后').y > mark('丙').y && mark('丙').y > mark('乙').y);
+        assert_eq!(r.quotes.len(), 1);
+    }
+    #[test]
     fn corpus_typography() {
         let _session = crate::budget::reader_session();
         let mut d = indexed(
@@ -1062,7 +1219,7 @@ mod regressions {
         assert!(!a.has_media());
         let b = row(&mut d, 1, &mut f, 16, 750);
         assert_eq!(visible(&b), "ImportantHello");
-        assert!(b.quote && b.accent == 11);
+        assert_eq!(b.quotes[0].accent, 11);
     }
     #[test]
     fn html_aliases_and_references_share_the_index() {
@@ -1092,6 +1249,31 @@ mod regressions {
                 input.find("Other").unwrap() as u64
             );
         }
+    }
+    #[test]
+    fn inert_html_wrappers_and_nested_styles() {
+        let _session = crate::budget::reader_session();
+        let mut f = Fonts::new();
+        let mut d = indexed(concat!(
+            "# <span class='t'>标题</span>\n\n",
+            "甲<STRONG>乙<b>丙</b>丁</STRONG>戊<del>己</del><a href='https://invalid/'>庚</a>\n\n",
+            "<DIV><!-- hidden >\ncontinued -->正文<em>尾</em></DIV>\n\n",
+            "文字 &lt;em&gt; \x60<b>\x60 <unknown>例</unknown>\n"
+        ));
+        assert_eq!(d.title(0).1, "标题");
+        let mut get = |i| row(&mut d, i, &mut f, 16, 600);
+        assert_eq!(visible(&get(0)), "标题");
+        let r = get(1);
+        assert_eq!(visible(&r), "甲乙丙丁戊己庚");
+        assert_eq!(
+            r.glyphs.iter().map(|m| m.style).collect::<Vec<_>>(),
+            [0, 1, 1, 1, 0, 8, 0]
+        );
+        assert!(!r.has_media());
+        let block = get(2);
+        assert_eq!(visible(&block), "正文尾");
+        assert_eq!(block.glyphs.last().unwrap().style, 4);
+        assert_eq!(visible(&get(3)), "文字 <em> <b> <unknown>例</unknown>");
     }
     #[test]
     fn html_preserves_literal_examples_and_never_loads_remote_badges() {

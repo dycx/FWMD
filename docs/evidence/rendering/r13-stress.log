@@ -1,0 +1,8 @@
+peak_rss=129859584 bytes
+frames=201 p50_work_us=2965 p95_work_us=3318 p99_work_us=3407 max_us=3474 cache=298653 total_ms=2952
+peak_rss=129908736 bytes
+frames=201 p50_work_us=3017 p95_work_us=3331 p99_work_us=3408 max_us=3482 cache=298077 total_ms=2931
+peak_rss=129990656 bytes
+frames=201 p50_work_us=2950 p95_work_us=3295 p99_work_us=3362 max_us=3399 cache=299056 total_ms=2958
+peak_rss=163594240 bytes
+frames=20001 p50_work_us=2209 p95_work_us=2291 p99_work_us=2364 max_us=2855 cache=5579722 total_ms=44357

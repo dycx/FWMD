@@ -1,0 +1,29 @@
+window_us=72536
+adopted_us=72575 loading_frames=0
+read_us=5501 index_us=6218 ready_us=12445 frame_us=2142 partial=false indexed=11837489
+first_ms=86.65 rows=18142 tabs=1
+complete_us=86656 full_index_us=6218 rows=18142
+leg=0 peak=100122624 used=297573 first=0 charged=297573 pages_bytes=0 evictions=0
+leg=1 peak=153747456 used=15563810 first=18141 charged=15563810 pages_bytes=0 evictions=0
+leg=2 peak=158040064 used=7023485 first=0 charged=7023485 pages_bytes=0 evictions=1172
+leg=3 peak=159891456 used=16713210 first=18141 charged=16713210 pages_bytes=0 evictions=1427
+leg=4 peak=162185216 used=7864110 first=0 charged=7864110 pages_bytes=0 evictions=2587
+leg=5 peak=162283520 used=16768464 first=18141 charged=16768464 pages_bytes=0 evictions=2829
+leg=6 peak=162562048 used=7111923 first=0 charged=7111923 pages_bytes=0 evictions=4020
+leg=7 peak=162627584 used=16701657 first=18141 charged=16701657 pages_bytes=0 evictions=4286
+leg=8 peak=163397632 used=6675887 first=0 charged=6675887 pages_bytes=0 evictions=5496
+leg=9 peak=163594240 used=16708369 first=18141 charged=16708369 pages_bytes=0 evictions=5745
+leg=10 peak=163594240 used=6350211 first=0 charged=6350211 pages_bytes=0 evictions=6961
+leg=11 peak=163594240 used=16700521 first=18141 charged=16700521 pages_bytes=0 evictions=7235
+leg=12 peak=163594240 used=5988729 first=0 charged=5988729 pages_bytes=0 evictions=8431
+leg=13 peak=163594240 used=16752689 first=18141 charged=16752689 pages_bytes=0 evictions=8725
+leg=14 peak=163594240 used=5854539 first=0 charged=5854539 pages_bytes=0 evictions=9963
+leg=15 peak=163594240 used=16744874 first=18141 charged=16744874 pages_bytes=0 evictions=10243
+leg=16 peak=163594240 used=5705807 first=0 charged=5705807 pages_bytes=0 evictions=11435
+leg=17 peak=163594240 used=16748728 first=18141 charged=16748728 pages_bytes=0 evictions=11723
+leg=18 peak=163594240 used=5647354 first=0 charged=5647354 pages_bytes=0 evictions=12927
+leg=19 peak=163594240 used=16737417 first=18141 charged=16737417 pages_bytes=0 evictions=13218
+admission_peak=55162580 denied=0 rust_live=23099219 rust_peak=38300649 SOURCE=11837617 INDEX=3481600 PAGED_INDEX=0 CACHE=16777213 SEARCH=0 QUEUES=1048576 DRAW=1048576 WORK=20971520 PAGES=0 frame=4096000 media_max_requested=11222760 media_overruns=0 media_rejected=0
+evictions=14443 cache_live=5579722
+peak_rss=163594240 bytes
+frames=20001 p50_work_us=2209 p95_work_us=2291 p99_work_us=2364 max_us=2855 cache=5579722 total_ms=44357

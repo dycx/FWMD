@@ -32,31 +32,20 @@ fn main() {
         include_str!("licenses/Windows-dependencies.txt")
     );
     resource(&mut r, 10, 100, notices.as_bytes());
-    let mut icon = vec![];
-    for v in [40u32, 32, 64, 0x200001, 0, 4096, 0, 0, 0, 0] {
-        icon.extend(v.to_le_bytes())
+    println!("cargo:rerun-if-changed=assets/MoRead.ico");
+    // RT_GROUP_ICON uses resource ordinals instead of ICO file offsets.
+    let ico = include_bytes!("assets/MoRead.ico");
+    let mut group = ico[..6].to_vec();
+    let count = u16::from_le_bytes([ico[4], ico[5]]);
+    for id in 1..=count {
+        let start = 6 + (id as usize - 1) * 16;
+        let entry = &ico[start..start + 16];
+        let len = u32::from_le_bytes(entry[8..12].try_into().unwrap()) as usize;
+        let offset = u32::from_le_bytes(entry[12..].try_into().unwrap()) as usize;
+        resource(&mut r, 3, id, &ico[offset..offset + len]);
+        group.extend(&entry[..12]);
+        group.extend(id.to_le_bytes());
     }
-    for y in (0..32i32).rev() {
-        for x in 0..32i32 {
-            let cut = (5 - x).max(x - 26).max(0).pow(2) + (5 - y).max(y - 26).max(0).pow(2) > 25;
-            let stem = (8..=23).contains(&y) && ((6..=8).contains(&x) || (23..=25).contains(&x));
-            let fold = (15..=16).contains(&x) && (16..=24).contains(&y);
-            let diagonal = (7..=24).contains(&x) && (y - 17 + (x - 16).abs()).abs() <= 1;
-            let v = if cut {
-                0u32
-            } else if stem || fold || diagonal {
-                0xffffffff
-            } else {
-                0xff08776f
-            };
-            icon.extend(v.to_le_bytes())
-        }
-    }
-    icon.extend([0; 128]);
-    resource(&mut r, 3, 1, &icon);
-    let mut group = vec![0, 0, 1, 0, 1, 0, 32, 32, 0, 0, 1, 0, 32, 0];
-    group.extend((icon.len() as u32).to_le_bytes());
-    group.extend(1u16.to_le_bytes());
     resource(&mut r, 14, 1, &group);
     let path = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("moread.res");
     fs::write(&path, r).unwrap();

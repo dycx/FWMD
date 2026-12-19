@@ -15,6 +15,7 @@ pub enum Key {
     Page(u64),
     Row(usize),
     Media(u64),
+    Logo(usize),
 }
 use crate::budget::{CACHE, Lease, PAGES};
 pub struct Entry<T> {

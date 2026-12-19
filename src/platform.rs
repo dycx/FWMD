@@ -6,6 +6,22 @@ use winit::{
     event::WindowEvent,
     window::{Theme, Window},
 };
+#[cfg(windows)]
+pub fn icon(dpi: f64, logical: u32) -> Option<winit::window::Icon> {
+    use winit::{dpi::PhysicalSize, platform::windows::IconExtWindows, window::Icon};
+    let n = (dpi * logical as f64).round() as u32;
+    Icon::from_resource(1, Some(PhysicalSize::new(n, n))).ok()
+}
+#[cfg(windows)]
+pub fn update_icons(w: &Window, dpi: f64) {
+    use winit::platform::windows::WindowExtWindows;
+    if let Some(small) = icon(dpi, 16) {
+        w.set_window_icon(Some(small));
+    }
+    if let Some(large) = icon(dpi, 32) {
+        w.set_taskbar_icon(Some(large));
+    }
+}
 pub fn dark(w: &Window) -> bool {
     w.theme() == Some(Theme::Dark)
 }

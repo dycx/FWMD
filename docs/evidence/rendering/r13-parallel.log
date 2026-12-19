@@ -1,0 +1,60 @@
+    Finished `release` profile [optimized] target(s) in 0.06s
+     Running unittests src/main.rs (target/release/build/moread/6713d488554f47ed/out/moread-6713d488554f47ed)
+
+running 54 tests
+test budget::job_rejects_before_allocating ... ok
+test index::prefix ... ok
+test budget::concurrent_admission ... ok
+test checks::bounded ... ok
+test layout::regressions::escaped_table ... ok
+test checks::spill ... ok
+test checks::context ... ok
+test icon::icon_preview ... ok
+test icon::icon_frames_match_app ... ok
+test checks::html_snapshot ... ok
+test checks::snapshot ... ok
+test checks::utf8_split ... ok
+test index::cancel_or_replace_after_prefix ... ok
+test index::html_anchor_spill_and_partial_snapshots ... ok
+test index::incremental_and_whole_indexes_agree_on_different_page_boundaries ... ok
+test layout::corpus::local_corpus ... ok
+test layout::regressions::comment_markers_in_literals ... ok
+test layout::regressions::continuation_is_not_a_new_line ... ok
+test layout::regressions::corpus_badges_and_alerts ... ok
+test layout::regressions::corpus_typography ... ok
+test layout::regressions::giant_emphasis ... ok
+test layout::regressions::html_aliases_and_references_share_the_index ... ok
+test mailbox_coalesces_and_discards_stale_generations ... ok
+test layout::regressions::html_code_across_slice_and_wrapped_words ... ok
+test media::tests::decoders_use_bounded_output ... ok
+test media::tests::graphs ... ok
+test media::tests::paths ... ok
+test media::tests::pixel_limits_and_sampling ... ok
+test media::tests::tex ... ok
+test media::tests::cold_diagram ... ok
+test layout::regressions::html_fixture ... ok
+test layout::regressions::html_preserves_literal_examples_and_never_loads_remote_badges ... ok
+test layout::regressions::inert_html_wrappers_and_nested_styles ... ok
+test layout::regressions::link_split_inside_label_and_definition ... ok
+test layout::regressions::list_ordinal_continues ... ok
+test layout::regressions::long_code_span_double_ticks ... ok
+test layout::regressions::nested_quote_list_restores_margins ... ok
+test layout::regressions::paged_reverse_and_eviction ... ok
+test ui::responsive_hit_regions ... ok
+test layout::regressions::published_prefix_waits_for_definitions ... ok
+test layout::regressions::quote_list_geometry ... ok
+test layout::regressions::quote_then_task_geometry ... ok
+test layout::regressions::split_strong_opener_and_code_run ... ok
+test layout::regressions::upstream ... ok
+test layout::regressions::wrapped_link_click_targets ... ok
+test more::quote_drag_pixels ... ok
+test more::retained_pixels ... ok
+test paint::tests::invalidate_hit_after_truncation ... ok
+test paint::tests::pinned_eviction_and_rejection ... ok
+test search::pages ... ok
+test source::reload_and_search_pin_share_quota ... ok
+test stress_tests::image_and_graphs ... ok
+test platform::atomic_replace ... ok
+test stress_tests::thresholds ... ok
+
+test result: ok. 54 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.28s

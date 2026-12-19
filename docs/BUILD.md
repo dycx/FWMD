@@ -55,6 +55,22 @@ scripts/windows.sh --offline
 
 构建产物为 `dist/MoRead.exe`。脚本配置静态 CRT、验证 x64 GUI PE 和导入表，输出单个 EXE 和 SHA-256。编译器自带的 rust-lld 与 LLVM 工具可在此工程使用。build.rs 生成原生图标、PerMonitorV2 清单、长路径声明和许可文本资源。Windows 端无构建依赖。软件未签名。
 
+应用内标识和 Windows 图标共用 [Rust 绘制函数](../src/icon.rs)。常规构建直接嵌入 [多尺寸 ICO](../assets/MoRead.ico)。修改图形后，在项目根目录执行以下命令重新生成，并检查各尺寸的像素是否一致。
+
+```sh
+mkdir -p runs
+rustc --edition 2024 tools/icon.rs -o runs/icon
+./runs/icon
+cargo test --release --locked icon_frames_match_app
+```
+
+在生成十万行语料后，运行以下测试可在 `runs/quote/` 查看第 03419 节的四档缩放截图和图标预览。默认使用 `corpus/mixed-01.md`，可用环境变量 `MOREAD_MIXED` 指定同一生成器输出的其他路径。
+
+```sh
+cargo test --release --locked quote_ -- --include-ignored
+cargo test --release --locked icon_preview -- --ignored
+```
+
 在 Windows 上启动程序并保持窗口可见。独立 PowerShell 采样器按 PID 读取 WMI，使用当前物理客户区尺寸。下面的 1234 是示例进程号。大文档测试移除 `-SmallDocument` 参数。采样器不修剪工作集。
 
 ```powershell
