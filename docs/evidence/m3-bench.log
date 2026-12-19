@@ -1,0 +1,13 @@
+ 10098928 ./target/release/fwmd
+first_ms=83.86 rows=0 tabs=0
+peak_rss=83361792 bytes
+frames=1 p95_work_us=1270 max_us=1270 cache=37987 total_ms=83
+first_ms=107.18 rows=19 tabs=1
+peak_rss=123092992 bytes
+frames=121 p95_work_us=2564 max_us=2749 cache=3139372 total_ms=306
+first_ms=109.29 rows=18142 tabs=1
+peak_rss=134381568 bytes
+frames=121 p95_work_us=2390 max_us=2668 cache=598481 total_ms=308
+first_ms=113.38 rows=18142 tabs=20
+peak_rss=130547712 bytes
+frames=140 p95_work_us=3428 max_us=4050 cache=106370 total_ms=631

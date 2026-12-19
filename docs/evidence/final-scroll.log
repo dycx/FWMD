@@ -1,0 +1,23 @@
+first_ms=105.23 rows=18142 tabs=1
+leg=0 peak=113655808 used=108126 first=0
+leg=1 peak=148701184 used=15949598 first=18141
+leg=2 peak=153059328 used=5649151 first=0
+leg=3 peak=154943488 used=16679121 first=18141
+leg=4 peak=154943488 used=5991303 first=0
+leg=5 peak=154943488 used=16733311 first=18141
+leg=6 peak=156041216 used=5538057 first=0
+leg=7 peak=156614656 used=16694589 first=18141
+leg=8 peak=156876800 used=5088617 first=0
+leg=9 peak=157073408 used=16712329 first=18141
+leg=10 peak=157073408 used=4848161 first=0
+leg=11 peak=157384704 used=16746286 first=18141
+leg=12 peak=157827072 used=4690585 first=0
+leg=13 peak=157958144 used=16708379 first=18141
+leg=14 peak=157958144 used=4539414 first=0
+leg=15 peak=157958144 used=16758082 first=18141
+leg=16 peak=157958144 used=4480569 first=0
+leg=17 peak=157958144 used=16776436 first=18141
+leg=18 peak=157958144 used=4413856 first=0
+leg=19 peak=157958144 used=16692226 first=18141
+peak_rss=157958144 bytes
+frames=20001 p50_work_us=2234 p95_work_us=2328 p99_work_us=2389 max_us=2948 cache=4355058 total_ms=44862

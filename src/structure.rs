@@ -1,0 +1,434 @@
+use crate::{
+    index::{Block, Records},
+    source::{Source, scan},
+};
+use std::io;
+pub const SLICE: u16 = 17;
+// Carry emphasis and code delimiters when a long paragraph has to be virtualized.
+fn delimiters(mut state: u32, t: &str) -> u32 {
+    let b = t.as_bytes();
+    let mut k = 0;
+    while k < b.len() {
+        if b[k] == 92 {
+            k += 2;
+            continue;
+        }
+        let c = b[k];
+        if c == 96 {
+            state ^= 8;
+            k += 1;
+            continue;
+        }
+        if state & 8 == 0 && matches!(c, 42 | 95 | 126) {
+            if b.get(k + 1) == Some(&c) {
+                state ^= if c == 126 {
+                    4
+                } else if c == 95 {
+                    16
+                } else {
+                    1
+                };
+                k += 2;
+                continue;
+            }
+            if c != 126
+                && !(k > 0
+                    && b[k - 1].is_ascii_alphanumeric()
+                    && b.get(k + 1).is_some_and(u8::is_ascii_alphanumeric))
+            {
+                state ^= if c == 95 { 32 } else { 2 };
+            }
+        }
+        k += 1;
+    }
+    state
+}
+pub const CODE: u16 = 10;
+pub const HEADER: u16 = 11;
+pub const CELL: u16 = 12;
+pub const ALT: u16 = 13;
+pub const CONT: u16 = 14;
+pub const FOOT: u16 = 15;
+pub const IN_COMMENT: u16 = 16;
+pub struct Structure {
+    pub toc: Records,
+    pub refs: Records,
+    pub rows: Records,
+    pub groups: Vec<usize>,
+    pub estimates: Vec<i64>,
+}
+fn hash(s: &str) -> u32 {
+    s.trim()
+        .to_uppercase()
+        .split_whitespace()
+        .flat_map(str::bytes)
+        .fold(2166136261, |h, x| (h ^ x as u32).wrapping_mul(16777619))
+}
+impl Structure {
+    fn push(&mut self, b: Block) -> io::Result<()> {
+        if b.len == 0 {
+            return Ok(());
+        }
+        let group = b.at as usize / 32768;
+        while self.groups.len() <= group {
+            self.groups.push(self.rows.n);
+            self.estimates.push(0)
+        }
+        *self.estimates.last_mut().unwrap() += b.lines.max(1) as i64;
+        if (1..=6).contains(&b.kind) {
+            self.toc.push(Block {
+                aux: self.rows.n as u32,
+                ..b
+            })?;
+        }
+        self.rows.push(b)
+    }
+    // Small bounded inputs can use the parser's native top-level intervals, including
+    // multi-line definitions and loose lists. Large blocks go through the streaming path.
+    fn exact(&mut self, text: &str) -> io::Result<bool> {
+        use pulldown_cmark::{CodeBlockKind, Event, Parser, Tag};
+        let parser = Parser::new_ext(text, crate::layout::OPTIONS);
+        for (label, def) in parser.reference_definitions().iter() {
+            if def.span.len() > 8192 {
+                return Ok(false);
+            }
+            self.refs.reference(Block {
+                at: def.span.start as u32,
+                len: def.span.len() as u32,
+                aux: hash(label),
+                ..Default::default()
+            })?;
+        }
+        let mut depth = 0;
+        for (event, range) in parser.into_offset_iter() {
+            if matches!(event, Event::End(_)) {
+                depth -= 1;
+                continue;
+            }
+            let root = depth == 0;
+            if matches!(event, Event::Start(_)) {
+                depth += 1;
+            }
+            if !root {
+                continue;
+            }
+            let raw = &text[range.clone()];
+            if raw.len() > 8192 || raw.lines().count() > 100 {
+                return Ok(false);
+            }
+            let mut b = Block {
+                at: range.start as u32,
+                len: range.len() as u32,
+                lines: raw.lines().count() as u16,
+                ..Default::default()
+            };
+            match event {
+                Event::Start(Tag::Heading { level, .. }) => b.kind = level as u16,
+                Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(_))) => {
+                    let marker = raw.trim_start().as_bytes().first().copied().unwrap_or(0);
+                    let n = raw
+                        .trim_start()
+                        .bytes()
+                        .take_while(|&v| v == marker)
+                        .count();
+                    let end = raw.trim_end_matches(['\n', '\r']);
+                    if let Some((_, closing)) = end.rsplit_once('\n')
+                        && closing.trim().len() >= n
+                        && closing.trim().bytes().all(|v| v == marker)
+                    {
+                        b.len = (end.len() - closing.len()) as u32;
+                    }
+                    b.kind = CODE;
+                    b.aux = b.at;
+                }
+                Event::Start(Tag::Table(_)) => {
+                    let mut lines = raw.split_inclusive('\n');
+                    let n = lines.next().unwrap_or("").len() + lines.next().unwrap_or("").len();
+                    self.push(Block {
+                        kind: HEADER,
+                        len: n as u32,
+                        lines: 1,
+                        ..b
+                    })?;
+                    let mut pos = b.at + n as u32;
+                    for (k, line) in lines.enumerate() {
+                        self.push(Block {
+                            kind: if k % 2 == 0 { CELL } else { ALT },
+                            at: pos,
+                            aux: b.at,
+                            len: line.len() as u32,
+                            lines: 1,
+                        })?;
+                        pos += line.len() as u32
+                    }
+                    continue;
+                }
+                Event::Start(Tag::FootnoteDefinition(name)) => {
+                    b.kind = FOOT;
+                    b.aux = hash(&format!("^{name}"));
+                    self.refs.reference(b)?;
+                }
+                _ => {}
+            }
+            self.push(b)?;
+        }
+        self.rows.seal()?;
+        self.refs.seal()?;
+        self.toc.seal()?;
+        Ok(true)
+    }
+    pub fn build(src: &Source, cancel: &impl Fn() -> bool) -> io::Result<Self> {
+        let big = src.stamp.tier() > 1;
+        let mut s = Self {
+            toc: Records::new(if big { 4096 } else { 16384 }),
+            refs: Records::new(4096),
+            rows: Records::new(if big { 4096 } else { 131072 }),
+            groups: vec![],
+            estimates: vec![],
+        };
+        if let Some(bytes) = &src.data
+            && bytes.len() <= 100000
+            && let Ok(text) = std::str::from_utf8(bytes)
+        {
+            if s.exact(text)? {
+                return Ok(s);
+            }
+            s = Self {
+                toc: Records::new(16384),
+                refs: Records::new(4096),
+                rows: Records::new(131072),
+                groups: vec![],
+                estimates: vec![],
+            };
+        }
+        let mut cur = Block::default();
+        let mut fence = None;
+        let mut table = None;
+        let mut inline = 0;
+        let mut comment = false;
+        let mut row_comment = false;
+        let mut paragraph = false;
+        scan(
+            src,
+            |offset, line| {
+                let at = offset as u32;
+                let len = line.len() as u32;
+                let t = line.trim_end_matches(['\r', '\n']);
+                let trim = t.trim_start_matches(' ');
+                let ch = trim.as_bytes().first().copied().unwrap_or(0);
+                let marks = trim.bytes().take_while(|&c| c == ch).count();
+                let delim = matches!(ch, b'~' | 96)
+                    && marks >= 3
+                    && t.len() - trim.len() <= 3
+                    && (fence.is_some() || ch != 96 || !trim[marks..].as_bytes().contains(&96));
+                if let Some((c, n, op)) = fence {
+                    let closing = delim && ch == c && marks >= n && trim[marks..].trim().is_empty();
+                    if cur.len + len > 8192 || cur.lines >= 32 || closing {
+                        if cur.len > 0 {
+                            s.push(cur)?;
+                        }
+                        cur = Block {
+                            at,
+                            kind: if comment { IN_COMMENT } else { CONT },
+                            aux: op,
+                            ..Default::default()
+                        };
+                        row_comment = comment;
+                    }
+                    if closing {
+                        fence = None;
+                        cur = Block::default();
+                        return Ok(());
+                    }
+                    if memchr::memchr(b'/', line.as_bytes()).is_some() {
+                        let mut rest = line;
+                        while let Some(i) = rest.find(if comment { "*/" } else { "/*" }) {
+                            comment = !comment;
+                            rest = &rest[i + 2..];
+                        }
+                    }
+                    cur.kind = if cur.kind == CODE {
+                        CODE
+                    } else if row_comment {
+                        IN_COMMENT
+                    } else {
+                        CONT
+                    };
+                    cur.len += len;
+                    cur.lines += 1;
+                    return Ok(());
+                }
+                if let Some((head, odd)) = table {
+                    if t.contains('|') && !t.trim().is_empty() && !delim {
+                        s.push(Block {
+                            at,
+                            len,
+                            kind: if odd { ALT } else { CELL },
+                            aux: head,
+                            lines: 1,
+                        })?;
+                        table = Some((head, !odd));
+                        return Ok(());
+                    }
+                    table = None;
+                }
+                if delim {
+                    s.push(cur)?;
+                    cur = Block {
+                        at,
+                        len,
+                        kind: CODE,
+                        aux: at,
+                        lines: 1,
+                    };
+                    fence = Some((ch, marks, at));
+                    comment = false;
+                    row_comment = false;
+                    paragraph = false;
+                    return Ok(());
+                }
+                if trim.is_empty() {
+                    s.push(cur)?;
+                    cur = Block::default();
+                    paragraph = false;
+                    return Ok(());
+                }
+                if cur.lines == 1
+                    && t.contains('|')
+                    && t.contains('-')
+                    && trim.trim_matches('|').split('|').all(|v| {
+                        let x = v.trim().trim_matches(':');
+                        !x.is_empty() && x.bytes().all(|c| c == b'-')
+                    })
+                {
+                    cur.kind = HEADER;
+                    cur.len += len;
+                    table = Some((cur.at, false));
+                    s.push(cur)?;
+                    cur = Block::default();
+                    return Ok(());
+                }
+                if cur.lines > 0
+                    && paragraph
+                    && matches!(ch, b'=' | b'-')
+                    && marks == trim.trim_end().len()
+                {
+                    cur.kind = if ch == b'=' { 1 } else { 2 };
+                    cur.len += len;
+                    s.push(cur)?;
+                    cur = Block::default();
+                    paragraph = false;
+                    return Ok(());
+                }
+                if ch == b'#'
+                    && marks <= 6
+                    && trim[marks..].chars().next().is_none_or(char::is_whitespace)
+                    && t.len() - trim.len() <= 3
+                {
+                    s.push(cur)?;
+                    cur = Block::default();
+                    paragraph = false;
+                    return s.push(Block {
+                        at,
+                        len,
+                        kind: marks as u16,
+                        lines: 1,
+                        ..Default::default()
+                    });
+                }
+                if let Some((label, dest)) = trim.strip_prefix('[').and_then(|x| x.split_once("]:"))
+                    && !dest.trim().is_empty()
+                {
+                    s.push(cur)?;
+                    cur = Block::default();
+                    paragraph = false;
+                    let foot = label.starts_with('^');
+                    let b = Block {
+                        at,
+                        len,
+                        kind: if foot { FOOT } else { 0 },
+                        aux: hash(label),
+                        lines: 1,
+                    };
+                    s.refs.reference(b)?;
+                    if foot {
+                        s.push(b)?
+                    }
+                    return Ok(());
+                }
+                let list = (matches!(ch, b'-' | b'+' | b'*') && trim[1..].starts_with(' '))
+                    || trim.split_once(". ").is_some_and(|(n, _)| {
+                        !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())
+                    });
+                let split = list && t.len() == trim.len() && cur.lines >= 8
+                    || cur.lines >= 100
+                    || cur.len + len > 8192
+                    || cur.lines > 0 && trim.starts_with("$$");
+                if split {
+                    let continuing = paragraph && !list && !trim.starts_with("$$");
+                    if continuing {
+                        cur.kind = SLICE;
+                        cur.aux |= inline << 8;
+                    }
+                    s.push(cur)?;
+                    cur = Block::default();
+                    if continuing {
+                        cur.kind = SLICE;
+                        cur.aux = inline;
+                    }
+                }
+                if cur.len == 0 {
+                    cur.at = at;
+                    paragraph = !list && ch != b'>';
+                    if cur.kind != SLICE {
+                        inline = 0
+                    }
+                }
+                if paragraph {
+                    inline = delimiters(inline, t)
+                }
+                cur.lines += 1;
+                cur.len += len;
+                Ok(())
+            },
+            cancel,
+        )?;
+        s.push(cur)?;
+        s.rows.seal()?;
+        s.refs.seal()?;
+        s.toc.seal()?;
+        Ok(s)
+    }
+}
+pub fn definition(src: &Source, refs: &mut Records, name: &str) -> Option<String> {
+    let key = hash(name);
+    let mut n = *refs.buckets.get((key & 8191) as usize)?;
+    let mut result = None;
+    while n > 0 {
+        let b = refs.get((n - 1) as usize);
+        n = b.aux;
+        if b.lines != (key >> 16) as u16 {
+            continue;
+        }
+        let text = String::from_utf8(src.read(b.at as u64, b.len as usize).ok()?).ok()?;
+        let parser = pulldown_cmark::Parser::new(&text);
+        if let Some(def) = parser.reference_definitions().get(name) {
+            result = Some(def.dest.to_string());
+            continue;
+        }
+        let (label, url) = text.trim().strip_prefix('[')?.split_once("]:")?;
+        if label
+            .to_uppercase()
+            .split_whitespace()
+            .eq(name.to_uppercase().split_whitespace())
+        {
+            let dest = url
+                .trim()
+                .strip_prefix('<')
+                .and_then(|u| u.split_once('>').map(|(d, _)| d))
+                .or_else(|| url.split_whitespace().next())?;
+            result = Some(dest.to_owned());
+        }
+    }
+    result
+}

@@ -1,0 +1,324 @@
+use crate::source::Source;
+use std::fs::File;
+use std::io::{self, Read, Seek, SeekFrom, Write};
+#[derive(Clone, Copy, Debug, Default)]
+#[repr(C)]
+pub struct Block {
+    pub at: u32,
+    pub len: u32,
+    pub aux: u32,
+    pub kind: u16,
+    pub lines: u16,
+}
+impl Block {
+    fn bytes(&self) -> [u8; 16] {
+        let mut a = [0; 16];
+        a[..4].copy_from_slice(&self.at.to_le_bytes());
+        a[4..8].copy_from_slice(&self.len.to_le_bytes());
+        a[8..12].copy_from_slice(&self.aux.to_le_bytes());
+        a[12..14].copy_from_slice(&self.kind.to_le_bytes());
+        a[14..].copy_from_slice(&self.lines.to_le_bytes());
+        a
+    }
+    fn from(b: &[u8]) -> Self {
+        Self {
+            at: u32::from_le_bytes(b[..4].try_into().unwrap()),
+            len: u32::from_le_bytes(b[4..8].try_into().unwrap()),
+            aux: u32::from_le_bytes(b[8..12].try_into().unwrap()),
+            kind: u16::from_le_bytes(b[12..14].try_into().unwrap()),
+            lines: u16::from_le_bytes(b[14..16].try_into().unwrap()),
+        }
+    }
+}
+// Spill immutable records to an anonymous session file. Keep a single bounded read window.
+pub struct Records {
+    pub buckets: Vec<u32>,
+    buf: Vec<Block>,
+    disk: Option<File>,
+    first: usize,
+    pub n: usize,
+    limit: usize,
+}
+impl Records {
+    pub fn new(limit: usize) -> Self {
+        Self {
+            buckets: vec![],
+            buf: Vec::new(),
+            disk: None,
+            first: 0,
+            n: 0,
+            limit,
+        }
+    }
+    pub fn reference(&mut self, mut b: Block) -> io::Result<()> {
+        if self.buckets.is_empty() {
+            self.buckets = vec![0; 8192]
+        }
+        let key = b.aux;
+        let slot = &mut self.buckets[(key & 8191) as usize];
+        b.aux = *slot;
+        *slot = self.n as u32 + 1;
+        b.lines = (key >> 16) as u16;
+        self.push(b)
+    }
+    pub fn push(&mut self, b: Block) -> io::Result<()> {
+        if self.buf.len() >= self.limit {
+            self.flush()?
+        }
+        self.buf.push(b);
+        self.n += 1;
+        Ok(())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        if self.disk.is_none() {
+            self.disk = Some(tempfile::tempfile()?)
+        }
+        let mut file = io::BufWriter::new(self.disk.as_mut().unwrap());
+        for b in &self.buf {
+            file.write_all(&b.bytes())?
+        }
+        file.flush()?;
+        self.buf = Vec::new();
+        self.first = self.n;
+        self.limit = 4096;
+        Ok(())
+    }
+    pub fn seal(&mut self) -> io::Result<()> {
+        if self.disk.is_some() {
+            self.flush()?
+        }
+        Ok(())
+    }
+    pub fn get(&mut self, i: usize) -> Block {
+        if i >= self.n {
+            return Block::default();
+        }
+        if i < self.first || i >= self.first + self.buf.len() {
+            let Some(file) = self.disk.as_mut() else {
+                return Block::default();
+            };
+            self.first = i / 1024 * 1024;
+            let mut bytes = [0; 16384];
+            let n = (self.n - self.first).min(1024) * 16;
+            self.buf.clear();
+            if file.seek(SeekFrom::Start(self.first as u64 * 16)).is_err()
+                || file.read_exact(&mut bytes[..n]).is_err()
+            {
+                return Block::default();
+            }
+            self.buf
+                .extend(bytes[..n].chunks_exact(16).map(Block::from));
+        }
+        self.buf[i - self.first]
+    }
+}
+#[derive(Default)]
+pub struct Tree(pub Vec<i64>);
+impl Tree {
+    pub fn update(&mut self, mut i: usize, d: i64) {
+        i += 1;
+        while i <= self.0.len() {
+            self.0[i - 1] += d;
+            i += i & i.wrapping_neg()
+        }
+    }
+    pub fn sum(&self, mut n: usize) -> i64 {
+        let mut y = 0;
+        while n > 0 {
+            y += self.0[n - 1];
+            n &= n - 1
+        }
+        y
+    }
+    pub fn find(&self, mut y: i64) -> usize {
+        let mut bit = self.0.len().next_power_of_two();
+        let mut n = 0;
+        while bit > 0 {
+            if n + bit <= self.0.len() && self.0[n + bit - 1] <= y {
+                y -= self.0[n + bit - 1];
+                n += bit
+            }
+            bit >>= 1
+        }
+        n.min(self.0.len().saturating_sub(1))
+    }
+}
+pub struct Doc {
+    pub src: Source,
+    pub rows: Records,
+    pub groups: Vec<usize>,
+    pub tree: Tree,
+    pub total: usize,
+    pub refs: Records,
+    pub toc: Records,
+    pub heights: Vec<i32>,
+}
+impl Doc {
+    pub fn new(src: Source, cancel: impl Fn() -> bool) -> io::Result<Self> {
+        let tier = src.stamp.tier();
+        let len = src.stamp.len;
+        if tier == 3 {
+            return Ok(Self {
+                src,
+                total: len.div_ceil(4096) as usize,
+                rows: Records::new(1),
+                groups: vec![],
+                tree: Tree::default(),
+                refs: Records::new(1),
+                toc: Records::new(1),
+                heights: vec![],
+            });
+        }
+        let a = crate::structure::Structure::build(&src, &cancel)?;
+        let total = a.rows.n;
+        let mut tree = Tree(vec![0; a.groups.len()]);
+        for (i, n) in a.estimates.into_iter().enumerate() {
+            tree.update(i, n * 100)
+        }
+        Ok(Self {
+            src,
+            rows: a.rows,
+            groups: a.groups,
+            tree,
+            refs: a.refs,
+            toc: a.toc,
+            total,
+            heights: if tier == 1 && total <= 131072 {
+                vec![0; total]
+            } else {
+                vec![]
+            },
+        })
+    }
+    pub fn measured(&mut self, i: usize, h: i32, size: i32) {
+        if i >= self.heights.len() {
+            return;
+        }
+        let prev = if self.heights[i] == 0 {
+            self.rows.get(i).lines as i32 * 100
+        } else {
+            self.heights[i]
+        };
+        self.heights[i] = (h * 100 / (size * 5 / 3)).max(1);
+        self.tree.update(
+            self.groups.partition_point(|&v| v <= i).saturating_sub(1),
+            (self.heights[i] - prev) as i64,
+        );
+    }
+    pub fn seek(&self, pct: f64) -> usize {
+        let n = self.groups.len();
+        if n == 0 {
+            return (pct * self.total.saturating_sub(1) as f64) as usize;
+        }
+        let y = (self.tree.sum(n) as f64 * pct) as i64;
+        let k = self.tree.find(y);
+        let f = self.groups[k];
+        let end = self.groups.get(k + 1).copied().unwrap_or(self.total);
+        (f + (end - f) * (y - self.tree.sum(k)) as usize
+            / (self.tree.sum(k + 1) - self.tree.sum(k)).max(1) as usize)
+            .min(self.total.saturating_sub(1))
+    }
+    pub fn chapter(&mut self, i: usize) -> usize {
+        let (mut l, mut r) = (0, self.toc.n);
+        while l < r {
+            let m = (l + r) / 2;
+            if self.toc.get(m).aux as usize <= i {
+                l = m + 1
+            } else {
+                r = m
+            }
+        }
+        l.saturating_sub(1)
+    }
+    pub fn title(&mut self, i: usize) -> (usize, String) {
+        let b = self.toc.get(i);
+        let raw = self
+            .src
+            .read(b.at as u64, b.len.min(512) as usize)
+            .unwrap_or_default();
+        (
+            b.kind as usize,
+            String::from_utf8_lossy(&raw)
+                .lines()
+                .next()
+                .unwrap_or("")
+                .trim_matches('#')
+                .trim()
+                .to_owned(),
+        )
+    }
+    pub fn code(&mut self, i: usize) -> Option<String> {
+        let b = self.rows.get(i);
+        let mut start = b.at as u64;
+        let mut len = b.len as usize;
+        let mut n = i + 1;
+        while n < self.total {
+            let a = self.rows.get(n);
+            if a.aux != b.at || !matches!(a.kind, 14 | 16) {
+                break;
+            }
+            len += a.len as usize;
+            n += 1
+        }
+        let first = self.src.read(start, b.len as usize).ok()?;
+        let skip = memchr::memchr(b'\n', &first)? + 1;
+        start += skip as u64;
+        if len > 16_000_000 {
+            return None;
+        }
+        String::from_utf8(self.src.read(start, len - skip).ok()?).ok()
+    }
+    pub fn block(&mut self, i: usize) -> (u64, Block) {
+        if self.src.stamp.tier() == 3 {
+            let at = i as u64 * 4096;
+            return (
+                at,
+                Block {
+                    len: self.src.stamp.len.saturating_sub(at).min(4096) as u32,
+                    ..Default::default()
+                },
+            );
+        }
+        let b = self.rows.get(i);
+        (b.at as u64, b)
+    }
+    pub fn locate(&mut self, off: u64) -> usize {
+        if self.src.stamp.tier() == 3 {
+            return (off / 4096) as usize;
+        }
+        let (mut l, mut h) = (0, self.total);
+        while l < h {
+            let m = (l + h) / 2;
+            if self.rows.get(m).at as u64 <= off {
+                l = m + 1
+            } else {
+                h = m
+            }
+        }
+        l.saturating_sub(1)
+    }
+}
+#[test]
+fn prefix() {
+    let mut t = Tree(vec![0; 4]);
+    for i in 0..4 {
+        t.update(i, 10)
+    }
+    assert_eq!(t.sum(4), 40);
+    assert_eq!(t.find(20), 2);
+    t.update(1, 15);
+    assert_eq!(t.find(34), 1);
+    assert_eq!(t.find(35), 2);
+}
+
+#[cfg(test)]
+impl Doc {
+    pub fn index_bytes(&self) -> usize {
+        self.refs.buckets.capacity() * 4
+            + self.groups.capacity() * 8
+            + self.tree.0.capacity() * 8
+            + self.heights.capacity() * 4
+            + (self.toc.buf.capacity() + self.rows.buf.capacity() + self.refs.buf.capacity()) * 16
+            + std::mem::size_of::<Self>()
+    }
+}

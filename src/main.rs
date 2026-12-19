@@ -1,0 +1,1397 @@
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+mod index;
+mod layout;
+mod media;
+mod paint;
+mod platform;
+mod search;
+mod source;
+mod structure;
+use index::Doc;
+use paint::*;
+use softbuffer::{Context, Surface};
+use source::Source;
+use std::{
+    path::PathBuf,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
+        mpsc,
+    },
+    time::Instant,
+};
+use winit::{
+    application::ApplicationHandler,
+    dpi::PhysicalSize,
+    event::*,
+    event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy},
+    keyboard::{Key, ModifiersState, NamedKey},
+    window::{Window, WindowId},
+};
+#[derive(Default)]
+struct Tab {
+    path: PathBuf,
+    name: String,
+    anchor: u64,
+    delta: i32,
+    query: String,
+    find: bool,
+    hit: usize,
+    dirty: bool,
+    sample: Vec<u8>,
+}
+struct Reader {
+    hits: search::Hits,
+    jump: Option<u64>,
+    tabs: Vec<Tab>,
+    active: usize,
+    doc: Option<Doc>,
+    first: usize,
+    delta: i32,
+    zoom: i32,
+    theme: Option<bool>,
+    drag: bool,
+    status: String,
+    toc: bool,
+    aside: i32,
+    sizing: bool,
+    toc_y: usize,
+    manual: bool,
+    hit: Vec<(i32, i32, i32, i32, String)>,
+    fonts: Fonts,
+    tab_start: usize,
+    scroll: i32,
+    has_media: bool,
+}
+impl Default for Reader {
+    fn default() -> Self {
+        Self {
+            hits: Default::default(),
+            jump: None,
+            tabs: vec![],
+            active: 0,
+            doc: None,
+            first: 0,
+            delta: 0,
+            zoom: 16,
+            theme: None,
+            drag: false,
+            status: String::new(),
+            toc: true,
+            aside: 206,
+            sizing: false,
+            toc_y: 0,
+            manual: false,
+            hit: vec![],
+            fonts: Fonts::new(),
+            tab_start: 0,
+            scroll: 0,
+            has_media: false,
+        }
+    }
+}
+impl Reader {
+    fn save(&mut self) {
+        if let (Some(t), Some(doc)) = (self.tabs.get_mut(self.active), &mut self.doc) {
+            let (off, b) = doc.block(self.first);
+            t.anchor = off;
+            t.delta = self.delta;
+            t.sample = self
+                .fonts
+                .cache
+                .bytes(&doc.src, off, b.len.min(160) as usize)
+                .unwrap_or_default()
+        }
+    }
+    fn reset(&mut self) {
+        self.fonts
+            .cache
+            .reset(self.doc.as_ref().is_none_or(|d| d.src.stamp.len < 100000));
+        self.scroll = 0;
+        self.has_media = false;
+    }
+    fn draw(&mut self, p: &mut [u32], w: i32, h: i32, d: f64, dark: bool) {
+        self.fonts.jobs.clear();
+        self.fonts.dark = self.theme.unwrap_or(dark);
+        let mut c = Canvas {
+            p,
+            w,
+            top: 0,
+            bottom: h,
+            c: if self.theme.unwrap_or(dark) {
+                DARK
+            } else {
+                LIGHT
+            },
+            d,
+            fonts: &mut self.fonts,
+        };
+        let col = c.c;
+        let bar = c.u(39);
+        let fs = c.u(14);
+        let tab = c.u(186);
+        let limit = ((w - c.u(145)) / tab).max(1) as usize;
+        self.tab_start = self
+            .tab_start
+            .min(self.active)
+            .max((self.active + 1).saturating_sub(limit));
+        let scroll = std::mem::take(&mut self.scroll);
+        let partial = scroll != 0
+            && !self.has_media
+            && scroll.unsigned_abs() < (h - bar).max(0) as u32 / 2
+            && self
+                .doc
+                .as_ref()
+                .is_some_and(|doc| doc.src.stamp.tier() != 3 && self.first + 1 < doc.total)
+            && !self.tabs[self.active].find
+            && self.jump.is_none()
+            && !(self.first == 0 && self.delta < 0);
+        self.has_media = false;
+        if !partial {
+            c.rect(0, 0, w, h, col[0]);
+        }
+        c.rect(0, 0, w, bar, col[1]);
+        c.rect(0, bar - 1, w, 1, col[4]);
+        for (k, t) in self
+            .tabs
+            .iter()
+            .enumerate()
+            .skip(self.tab_start)
+            .take(limit)
+        {
+            let x = tab * (k - self.tab_start) as i32;
+            if k == self.active {
+                c.rect(x, 0, tab, bar, col[0]);
+                c.rect(x, 0, tab, c.u(2), col[5])
+            }
+            c.text(&t.name, x + c.u(14), c.u(10), fs, col[2], tab - c.u(48), 0);
+            c.text("×", x + tab - c.u(25), c.u(8), c.u(17), col[3], c.u(20), 0);
+            c.rect(x + tab - 1, c.u(9), 1, c.u(21), col[4]);
+        }
+        c.text("查找", w - c.u(134), c.u(10), fs, col[3], c.u(38), 0);
+        c.text("+", w - c.u(88), c.u(4), c.u(23), col[5], c.u(24), 0);
+        c.text(
+            if self.theme == Some(true) {
+                "暗"
+            } else if self.theme == Some(false) {
+                "浅"
+            } else {
+                "自动"
+            },
+            w - c.u(49),
+            c.u(10),
+            fs,
+            col[3],
+            c.u(46),
+            0,
+        );
+        let Some(doc) = &mut self.doc else {
+            let x = (w / 2 - c.u(160)).max(16);
+            c.text("FWMD", x, h / 3, c.u(36), col[5], w - x, 1);
+            c.text(
+                if self.status.is_empty() {
+                    "打开 Markdown 文档  +"
+                } else {
+                    &self.status
+                },
+                x,
+                h / 3 + c.u(62),
+                c.u(20),
+                col[2],
+                w - x,
+                0,
+            );
+            c.text(
+                "拖入文件，或按 Ctrl / Cmd + O",
+                x,
+                h / 3 + c.u(104),
+                fs,
+                col[3],
+                w - x,
+                0,
+            );
+            return;
+        };
+        let mut top = bar;
+        let active = &self.tabs[self.active];
+        if active.find {
+            c.rect(0, top, w, c.u(37), col[1]);
+            c.rect(c.u(15), top + c.u(3), w - c.u(230), c.u(29), col[0]);
+            c.text(
+                if active.query.is_empty() {
+                    "查找文档…"
+                } else {
+                    &active.query
+                },
+                c.u(25),
+                top + c.u(7),
+                fs,
+                col[2],
+                w - c.u(260),
+                0,
+            );
+            let count = self.hits.count;
+            c.text(
+                &format!("{}/{}", if count > 0 { active.hit + 1 } else { 0 }, count),
+                w - c.u(205),
+                top + c.u(8),
+                fs,
+                col[3],
+                c.u(110),
+                0,
+            );
+            for (dx, v) in [(95, "‹"), (60, "›"), (28, "×")] {
+                c.text(v, w - c.u(dx), top + c.u(4), c.u(20), col[5], c.u(20), 0);
+            }
+            top += c.u(37)
+        }
+        if doc.src.stamp.tier() == 3 {
+            c.rect(0, top, w, c.u(30), col[10]);
+            c.text(
+                "文件超过 256 MB，已启用分页文本预览",
+                c.u(15),
+                top + c.u(4),
+                fs,
+                col[2],
+                w,
+                0,
+            );
+            top += c.u(30)
+        }
+        self.hit.clear();
+        let aside = if self.toc && w >= c.u(640) {
+            c.u(self.aside)
+        } else {
+            0
+        };
+        let size = c.u(self.zoom);
+        let width = (w - aside - c.u(60)).clamp(50, c.u(900));
+        let x = aside + (w - aside - width) / 2;
+        self.first = self.first.min(doc.total.saturating_sub(1));
+        if let Some(off) = self.jump.take()
+            && doc.total > 0
+        {
+            self.delta = layout::row(doc, self.first, c.fonts, size, width).offset(off);
+        }
+        while self.delta < 0 && self.first > 0 {
+            self.first -= 1;
+            self.delta += layout::row(doc, self.first, c.fonts, size, width).h
+        }
+        self.delta = self.delta.max(0);
+        while self.first + 1 < doc.total && self.delta > 0 {
+            let height = layout::row(doc, self.first, c.fonts, size, width).h;
+            if self.delta < height {
+                break;
+            }
+            self.delta -= height;
+            self.first += 1;
+        }
+        if aside > 0 {
+            c.rect(0, top, aside, h - top, col[1]);
+            c.rect(aside - 1, top, 1, h - top, col[4]);
+            c.text("大纲", c.u(14), top + c.u(9), fs, col[3], aside, 1);
+            c.text(
+                "‹",
+                aside - c.u(24),
+                top + c.u(4),
+                c.u(21),
+                col[3],
+                c.u(20),
+                0,
+            );
+            let current = doc.chapter(self.first);
+            let cap = ((h - top - c.u(36)) / c.u(29)).max(1) as usize;
+            if !self.manual && (current < self.toc_y || current >= self.toc_y + cap) {
+                self.toc_y = current.saturating_sub(cap / 3)
+            }
+            self.toc_y = self.toc_y.min(doc.toc.n.saturating_sub(cap));
+            for k in self.toc_y..doc.toc.n.min(self.toc_y + cap + 1) {
+                let (lvl, name) = doc.title(k);
+                let ty = top + c.u(36 + (k - self.toc_y) as i32 * 29);
+                if k == current {
+                    c.rect(0, ty, aside - 1, c.u(29), col[6]);
+                    c.rect(0, ty, 3, c.u(29), col[5])
+                }
+                let inset = c.u(6 + 9 * lvl as i32);
+                c.text(
+                    &name,
+                    inset,
+                    ty + c.u(5),
+                    c.u(13),
+                    if k == current { col[5] } else { col[2] },
+                    aside - inset - c.u(5),
+                    0,
+                );
+            }
+        } else {
+            c.text("›", c.u(6), top + c.u(5), c.u(18), col[3], c.u(18), 0);
+        }
+        top += c.u(12);
+        c.top = top;
+        if partial {
+            // A retained front buffer permits an in-place scroll. Copy scanlines in overlap-safe order.
+            let left = x - 6;
+            let count = (width + 12) as usize;
+            if scroll > 0 {
+                for yy in top..h - scroll {
+                    let start = ((yy + scroll) * w + left) as usize;
+                    c.p.copy_within(start..start + count, (yy * w + left) as usize)
+                }
+                c.top = h - scroll;
+            } else {
+                for yy in (top - scroll..h).rev() {
+                    let start = ((yy + scroll) * w + left) as usize;
+                    c.p.copy_within(start..start + count, (yy * w + left) as usize)
+                }
+                c.bottom = top - scroll;
+            }
+            c.rect(left, c.top, count as i32, c.bottom - c.top, col[0]);
+        }
+        let mut y = top - self.delta;
+        let mut i = self.first;
+        while i < doc.total && y < h {
+            let r = layout::row(doc, i, c.fonts, size, width);
+            {
+                if i == self.first && i + 1 == doc.total && self.delta >= r.h {
+                    self.delta = (r.h - size * 2).max(0);
+                    y = top - self.delta
+                }
+                self.has_media |= r.has_media();
+                layout::paint(
+                    &mut c,
+                    &r,
+                    x,
+                    y,
+                    size,
+                    width,
+                    if active.find {
+                        Some((&self.hits, active.query.len(), active.hit))
+                    } else {
+                        None
+                    },
+                );
+                if r.kind == structure::CODE {
+                    self.hit.push((
+                        x + width - size * 4,
+                        y,
+                        x + width,
+                        y + size * 2,
+                        format!("\0code:{i}"),
+                    ))
+                }
+                for (a, b, z, url) in &r.links {
+                    self.hit
+                        .push((x + a, y + b, x + z, y + b + size * 2, url.clone()))
+                }
+            }
+            y += r.h;
+            i += 1;
+        }
+        c.top = top;
+        c.bottom = h;
+        if partial {
+            c.rect(w - c.u(12), top, c.u(12), h - top, col[0]);
+        }
+        let sh = c.u(38).min(h - top);
+        let pos = top
+            + ((h - top - sh) as f64 * self.first as f64
+                / doc.total.saturating_sub(1).max(1) as f64) as i32;
+        c.rect(w - c.u(10), pos, c.u(6), sh, col[3]);
+    }
+}
+type Request = (u64, PathBuf);
+enum Msg {
+    Changed(Vec<PathBuf>),
+    Found(u64, search::Hits),
+    Picture(media::Reply),
+    Idle,
+    Loaded(u64, Box<std::io::Result<Doc>>),
+}
+struct App {
+    idle_probe: bool,
+    soak: bool,
+    watch: Option<platform::Watch>,
+    search: Option<search::Search>,
+    select: bool,
+    restore: bool,
+    proxy: EventLoopProxy<Msg>,
+    worker: Option<media::Worker>,
+    r: Reader,
+    window: Option<Arc<Window>>,
+    surface: Option<Surface<Arc<Window>, Arc<Window>>>,
+    mouse: (i32, i32),
+    mods: ModifiersState,
+    generation: Arc<AtomicU64>,
+    request: Arc<Mutex<Option<Request>>>,
+    kick: mpsc::SyncSender<()>,
+    started: Instant,
+    bench: Option<(usize, usize)>,
+    frames: Vec<u128>,
+}
+impl App {
+    fn new(proxy: EventLoopProxy<Msg>) -> Self {
+        let notify = proxy.clone();
+        let generation = Arc::new(AtomicU64::new(0));
+        let request = Arc::new(Mutex::new(None::<Request>));
+        let (kick, rx) = mpsc::sync_channel(1);
+        let g = generation.clone();
+        let q = request.clone();
+        std::thread::spawn(move || {
+            while rx.recv().is_ok() {
+                let req = q.lock().unwrap().take();
+                if let Some((id, p)) = req {
+                    let stale = || g.load(Ordering::Acquire) != id;
+                    let result = Source::open(&p).and_then(|s| Doc::new(s, stale));
+                    if !stale() {
+                        let _ = notify.send_event(Msg::Loaded(id, Box::new(result)));
+                    }
+                }
+            }
+        });
+        Self {
+            idle_probe: false,
+            soak: false,
+            watch: None,
+            search: None,
+            select: false,
+            restore: false,
+            proxy,
+            worker: None,
+            r: Reader::default(),
+            window: None,
+            surface: None,
+            mouse: (0, 0),
+            mods: ModifiersState::empty(),
+            generation,
+            request,
+            kick,
+            started: Instant::now(),
+            bench: None,
+            frames: vec![],
+        }
+    }
+    fn watch(&mut self) {
+        if self.watch.is_none() && !self.r.tabs.is_empty() {
+            self.watch = platform::Watch::new(self.proxy.clone()).ok()
+        }
+        if let Some(w) = &mut self.watch {
+            w.set(self.r.tabs.iter().map(|t| t.path.clone()))
+        }
+    }
+    fn activate(&mut self, k: usize) {
+        self.watch();
+        self.r.hits = Default::default();
+        self.r.jump = None;
+        if let Some(s) = &self.search {
+            s.send(None)
+        }
+        if let Some(worker) = &mut self.worker {
+            worker.sync(vec![])
+        }
+        let r = &mut self.r;
+        r.toc_y = 0;
+        r.manual = false;
+        r.doc = None;
+        r.active = k;
+        r.first = 0;
+        r.delta = 0;
+        r.reset();
+        let id = self.generation.fetch_add(1, Ordering::AcqRel) + 1;
+        r.status.clear();
+        if let Some(t) = r.tabs.get(k) {
+            r.status = "正在打开…".into();
+            *self.request.lock().unwrap() = Some((id, t.path.clone()));
+            let _ = self.kick.try_send(());
+        }
+    }
+    fn open(&mut self, paths: Vec<PathBuf>) {
+        let mut focus = None;
+        for path in paths {
+            let path = platform::path(&path);
+            if let Some(i) = self.r.tabs.iter().position(|t| t.path == path) {
+                focus = Some(i);
+                continue;
+            }
+            let name = path
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned();
+            focus = Some(self.r.tabs.len());
+            if self.r.tabs.len() >= 256
+                || self
+                    .r
+                    .tabs
+                    .iter()
+                    .map(|t| {
+                        t.path.capacity()
+                            + t.name.capacity()
+                            + t.sample.capacity()
+                            + t.query.capacity()
+                            + 256
+                    })
+                    .sum::<usize>()
+                    + path.capacity()
+                    + name.capacity()
+                    + 8192
+                    > 750000
+            {
+                focus = None;
+                self.r.status = "页签元数据预算已满".into();
+                break;
+            }
+            self.r.tabs.push(Tab {
+                path,
+                name,
+                ..Default::default()
+            });
+        }
+        if let Some(k) = focus {
+            if self.r.active != k || self.r.doc.is_none() {
+                self.r.save();
+                self.activate(k)
+            }
+        }
+    }
+    fn close(&mut self, k: usize) {
+        if k >= self.r.tabs.len() {
+            return;
+        }
+        self.r.save();
+        self.r.tabs.remove(k);
+        self.watch();
+        if self.r.active == k {
+            self.activate(k.min(self.r.tabs.len().saturating_sub(1)))
+        } else if k < self.r.active {
+            self.r.active -= 1
+        }
+    }
+    fn drag(&mut self, height: i32) {
+        if let Some(d) = &self.r.doc {
+            let pct = ((self.mouse.1 - 58) as f64 / (height - 77).max(1) as f64).clamp(0., 1.);
+            self.r.first = d.seek(pct);
+            self.r.delta = 0;
+        }
+    }
+    fn zoom(&mut self, z: i32) {
+        self.r.zoom = z.clamp(10, 40);
+        self.r.reset()
+    }
+    fn start_search(&mut self, w: &Window) {
+        if let Some(t) = self.r.tabs.get_mut(self.r.active) {
+            t.find = true;
+            self.select = true;
+            w.set_ime_allowed(true);
+            self.query(true)
+        }
+    }
+    fn find_open(&self) -> bool {
+        self.r.tabs.get(self.r.active).is_some_and(|t| t.find)
+    }
+    fn query(&mut self, restore: bool) {
+        self.restore = restore;
+        self.r.hits = Default::default();
+        let Some(t) = self.r.tabs.get(self.r.active) else {
+            return;
+        };
+        let arg = self
+            .r
+            .doc
+            .as_ref()
+            .filter(|_| t.find && !t.query.is_empty())
+            .map(|d| (d.src.clone(), t.query.clone(), t.hit));
+        if self.search.is_some() || arg.is_some() {
+            self.search
+                .get_or_insert_with(|| search::Search::new(self.proxy.clone()))
+                .send(arg)
+        }
+    }
+    fn insert(&mut self, text: &str) {
+        let Some(t) = self.r.tabs.get_mut(self.r.active) else {
+            return;
+        };
+        if !t.find {
+            return;
+        }
+        if self.select {
+            t.query.clear();
+            self.select = false;
+        }
+        for ch in text.chars().filter(|ch| !ch.is_control()) {
+            if t.query.len() + ch.len_utf8() <= 2048 {
+                t.query.push(ch)
+            }
+        }
+        t.hit = 0;
+        self.query(false)
+    }
+    fn go(&mut self, step: isize) {
+        let total = self.r.hits.count;
+        if total == 0 {
+            return;
+        }
+        let t = &mut self.r.tabs[self.r.active];
+        t.hit = (t.hit as isize + step).rem_euclid(total as isize) as usize;
+        if let Some(pos) = self.r.hits.at(t.hit) {
+            if let Some(d) = &mut self.r.doc {
+                self.r.first = d.locate(pos);
+                self.r.jump = Some(pos);
+                self.r.manual = false;
+            }
+        } else {
+            self.query(false)
+        }
+    }
+    fn dismiss(&mut self) {
+        if let Some(t) = self.r.tabs.get_mut(self.r.active) {
+            t.find = false
+        }
+        self.query(false);
+        if let Some(w) = &self.window {
+            w.set_ime_allowed(false)
+        }
+    }
+    fn key(&mut self, k: Key) {
+        let cmd = self.mods.control_key() || self.mods.super_key();
+        if self.find_open() {
+            match k.as_ref() {
+                Key::Named(NamedKey::Escape) => return self.dismiss(),
+                Key::Named(NamedKey::Enter | NamedKey::F3) => {
+                    return self.go(if self.mods.shift_key() { -1 } else { 1 });
+                }
+                Key::Named(NamedKey::Backspace) => {
+                    if !self.select {
+                        self.r.tabs[self.r.active].query.pop();
+                    }
+                    return self.insert("");
+                }
+                Key::Character(v) if !cmd => return self.insert(v),
+                Key::Named(NamedKey::Space) if !cmd => return self.insert(" "),
+                Key::Character(v) if cmd && v.eq_ignore_ascii_case("v") => {
+                    if let Some(s) = platform::paste() {
+                        self.insert(&s)
+                    }
+                    return;
+                }
+                Key::Character(v) if cmd && v.eq_ignore_ascii_case("a") => {
+                    self.select = true;
+                    return;
+                }
+                _ => {}
+            }
+        }
+        match k.as_ref() {
+            Key::Named(NamedKey::Tab) if cmd && !self.r.tabs.is_empty() => {
+                let n = self.r.tabs.len();
+                self.r.save();
+                self.activate((self.r.active + if self.mods.shift_key() { n - 1 } else { 1 }) % n)
+            }
+            Key::Named(NamedKey::Home) => {
+                self.r.first = 0;
+                self.r.delta = 0
+            }
+            Key::Named(NamedKey::End) => {
+                self.r.first = self.r.doc.as_ref().map_or(0, |d| d.total.saturating_sub(1));
+                self.r.delta = 0
+            }
+            Key::Named(NamedKey::ArrowDown) => self.r.delta += 42,
+            Key::Named(NamedKey::ArrowUp) => self.r.delta -= 42,
+            Key::Named(NamedKey::PageDown) => self.r.delta += 500,
+            Key::Named(NamedKey::PageUp) => self.r.delta -= 500,
+            Key::Character(ch) if cmd => match ch.to_lowercase().as_str() {
+                "f" => {
+                    if let Some(w) = self.window.clone() {
+                        self.start_search(&w)
+                    }
+                }
+                "c" => {
+                    if let Some(d) = &mut self.r.doc {
+                        let (off, b) = d.block(self.r.first);
+                        if let Ok(bytes) = d.src.read(off, b.len as usize) {
+                            platform::copy(&String::from_utf8_lossy(&bytes))
+                        }
+                    }
+                }
+                "b" => {
+                    self.r.toc = !self.r.toc;
+                    self.r.reset()
+                }
+                "o" => self.open(platform::paths()),
+                "w" => self.close(self.r.active),
+                "+" | "=" => self.zoom(self.r.zoom + 1),
+                "-" => self.zoom(self.r.zoom - 1),
+                "0" => self.zoom(16),
+                _ => {}
+            },
+            _ => {}
+        }
+    }
+}
+impl ApplicationHandler<Msg> for App {
+    fn about_to_wait(&mut self, l: &ActiveEventLoop) {
+        if self.idle_probe {
+            let stop = self.started + std::time::Duration::from_secs(32);
+            if Instant::now() >= stop {
+                l.exit()
+            } else {
+                l.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(stop))
+            }
+        }
+    }
+    fn resumed(&mut self, l: &ActiveEventLoop) {
+        if self.window.is_some() {
+            return;
+        }
+        let w = Arc::new(
+            l.create_window(
+                Window::default_attributes()
+                    .with_title("FWMD")
+                    .with_inner_size(PhysicalSize::new(1280, 800))
+                    .with_min_inner_size(winit::dpi::LogicalSize::new(420, 300)),
+            )
+            .unwrap(),
+        );
+        let ctx = Context::new(w.clone()).unwrap();
+        self.surface = Some(Surface::new(&ctx, w.clone()).unwrap());
+        self.window = Some(w.clone());
+        w.request_redraw();
+    }
+    fn user_event(&mut self, _: &ActiveEventLoop, e: Msg) {
+        self.r.scroll = 0;
+        match e {
+            Msg::Changed(files) => {
+                let mut reload = false;
+                for (i, t) in self.r.tabs.iter_mut().enumerate() {
+                    if files
+                        .iter()
+                        .any(|p| *p == t.path || platform::path(p) == t.path)
+                    {
+                        t.dirty = true;
+                        if i == self.r.active {
+                            reload = true
+                        }
+                    }
+                }
+                if reload {
+                    self.r.save();
+                    let t = &self.r.tabs[self.r.active];
+                    let id = self.generation.fetch_add(1, Ordering::AcqRel) + 1;
+                    *self.request.lock().unwrap() = Some((id, t.path.clone()));
+                    let _ = self.kick.try_send(());
+                }
+            }
+            Msg::Found(id, hits)
+                if self
+                    .search
+                    .as_ref()
+                    .is_some_and(|s| s.version.load(Ordering::Acquire) == id)
+                    && self.r.active < self.r.tabs.len() =>
+            {
+                self.r.hits = hits;
+                let t = &mut self.r.tabs[self.r.active];
+                if t.hit >= self.r.hits.count {
+                    t.hit = 0
+                }
+                if !self.restore {
+                    self.go(0)
+                }
+                if let Some(w) = &self.window {
+                    w.request_redraw()
+                }
+            }
+            Msg::Idle => {
+                if let Some(w) = &mut self.worker {
+                    w.running = false
+                }
+                if let Some(w) = &self.window {
+                    w.request_redraw()
+                }
+            }
+            Msg::Picture(reply) => {
+                if let Some(worker) = &mut self.worker {
+                    worker.running = false;
+                    if worker.wanted(reply.id) {
+                        let n = reply.result.as_ref().map_or(0, |p| p.rgba.capacity());
+                        self.r
+                            .fonts
+                            .cache
+                            .put(paint::Key::Media(reply.id), reply.result, n);
+                        self.r.fonts.cache.invalidate_rows();
+                    }
+                }
+                if let Some(w) = &self.window {
+                    w.request_redraw()
+                }
+            }
+            Msg::Loaded(id, result) if self.generation.load(Ordering::Acquire) == id => {
+                match *result {
+                    Ok(mut doc) => {
+                        if self.r.doc.is_some() {
+                            self.r.save()
+                        }
+                        let t = &mut self.r.tabs[self.r.active];
+                        let mut anchor = t.anchor;
+                        if !t.sample.is_empty() && anchor > 0 {
+                            let base = anchor.saturating_sub(128000).min(doc.src.stamp.len);
+                            let n = (doc.src.stamp.len - base).min(256000) as usize;
+                            if let Ok(bytes) = doc.src.read(base, n)
+                                && let Some(v) = memchr::memmem::find_iter(&bytes, &t.sample)
+                                    .min_by_key(|k| (base + *k as u64).abs_diff(anchor))
+                            {
+                                anchor = base + v as u64
+                            }
+                        }
+                        self.r.first = doc.locate(anchor);
+                        self.r.delta = t.delta;
+                        t.dirty = false;
+                        self.r.doc = Some(doc);
+                        self.r.reset();
+                        self.query(true);
+                        if let Some(w) = &self.window {
+                            w.set_ime_allowed(self.find_open())
+                        }
+                    }
+                    Err(err) => self.r.status = err.to_string(),
+                }
+                if let Some(w) = &self.window {
+                    w.request_redraw()
+                }
+            }
+            _ => {}
+        }
+    }
+    fn window_event(&mut self, l: &ActiveEventLoop, _: WindowId, e: WindowEvent) {
+        let Some(win) = self.window.clone() else {
+            return;
+        };
+        let dpi = platform::dpi(&win);
+        let sz = win.inner_size();
+        let w = (sz.width as f64 / dpi) as i32;
+        let h = (sz.height as f64 / dpi) as i32;
+        if !matches!(
+            e,
+            WindowEvent::MouseWheel { .. }
+                | WindowEvent::RedrawRequested
+                | WindowEvent::CursorMoved { .. }
+        ) {
+            self.r.scroll = 0;
+        }
+        if platform::change(&e) {
+            self.r.reset()
+        }
+        match e {
+            WindowEvent::CloseRequested => return l.exit(),
+            WindowEvent::Resized(_) => self.r.reset(),
+            WindowEvent::DroppedFile(p) => self.open(vec![p]),
+            WindowEvent::ModifiersChanged(m) => {
+                self.mods = m.state();
+                return;
+            }
+            WindowEvent::CursorMoved { position, .. } => {
+                self.mouse = ((position.x / dpi) as i32, (position.y / dpi) as i32);
+                if self.r.sizing {
+                    self.r.aside = self.mouse.0.clamp(145, 360);
+                    self.r.reset()
+                } else if self.r.drag {
+                    self.drag(h)
+                } else {
+                    return;
+                }
+            }
+            WindowEvent::MouseInput {
+                state: ElementState::Released,
+                ..
+            } => {
+                self.r.drag = false;
+                self.r.sizing = false
+            }
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                button,
+                ..
+            } => {
+                let (x, mut y) = self.mouse;
+                if self.find_open() && y >= 39 {
+                    if y < 76 {
+                        if x > w - 40 {
+                            self.dismiss()
+                        } else if x > w - 75 {
+                            self.go(1)
+                        } else if x > w - 115 {
+                            self.go(-1)
+                        }
+                        win.request_redraw();
+                        return;
+                    }
+                    if x < self.r.aside {
+                        y -= 37
+                    }
+                }
+                if y < 39 {
+                    let i = self.r.tab_start + (x / 186) as usize;
+                    if x > w - 56 {
+                        self.r.theme = match self.r.theme {
+                            None => Some(!platform::dark(&win)),
+                            Some(b) if b != platform::dark(&win) => Some(!b),
+                            _ => None,
+                        };
+                        self.r.reset()
+                    } else if x > w - 100 {
+                        self.open(platform::paths())
+                    } else if x > w - 145 {
+                        self.start_search(&win)
+                    } else if i < self.r.tabs.len() {
+                        if button == MouseButton::Middle || x % 186 > 151 {
+                            self.close(i)
+                        } else if i != self.r.active {
+                            self.r.save();
+                            self.activate(i)
+                        }
+                    }
+                } else if self.r.toc && w >= 640 && (x - self.r.aside).abs() <= 4 {
+                    self.r.sizing = true
+                } else if self.r.toc && w >= 640 && x < self.r.aside && self.r.doc.is_some() {
+                    if y < 75 {
+                        self.r.toc = false;
+                        self.r.reset()
+                    } else if let Some(doc) = &mut self.r.doc {
+                        let n = self.r.toc_y + ((y - 75) / 29) as usize;
+                        if n < doc.toc.n {
+                            self.r.first = doc.toc.get(n).aux as usize;
+                            self.r.delta = 0;
+                        }
+                    }
+                } else if x < 24 && y < 78 && !self.r.toc {
+                    self.r.toc = true;
+                    self.r.reset()
+                } else if let Some((_, _, _, _, url)) = self.r.hit.iter().find(|(a, b, z, e, _)| {
+                    let x = (x as f64 * dpi) as i32;
+                    let y = (y as f64 * dpi) as i32;
+                    x >= *a && x < *z && y >= *b && y < *e
+                }) {
+                    if let Some(doc) = &mut self.r.doc {
+                        if let Some(i) = url.strip_prefix("\0code:").and_then(|v| v.parse().ok()) {
+                            if let Some(t) = doc.code(i) {
+                                platform::copy(&t)
+                            }
+                        } else if let Some(name) = url.strip_prefix('#') {
+                            for k in 0..doc.toc.n {
+                                if doc.title(k).1.to_lowercase().replace(' ', "-")
+                                    == name.to_lowercase()
+                                {
+                                    self.r.first = doc.toc.get(k).aux as usize;
+                                    self.r.delta = 0;
+                                    break;
+                                }
+                            }
+                        } else {
+                            platform::copy(url)
+                        }
+                    }
+                } else if x > w - 16 {
+                    self.r.drag = true;
+                    self.drag(h)
+                } else if self.r.doc.is_none() {
+                    self.open(platform::paths())
+                }
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                let dy = match delta {
+                    MouseScrollDelta::LineDelta(_, v) => v as f64 * 54. * dpi,
+                    MouseScrollDelta::PixelDelta(p) => p.y,
+                };
+                if self.mods.control_key() || self.mods.super_key() {
+                    self.zoom(self.r.zoom + dy.signum() as i32)
+                } else if self.r.toc
+                    && w >= 640
+                    && self.mouse.0 < self.r.aside
+                    && self.mouse.1 >= 39
+                {
+                    self.r.manual = true;
+                    self.r.toc_y = self
+                        .r
+                        .toc_y
+                        .saturating_add_signed((-dy / 20.).round() as isize)
+                } else {
+                    self.r.manual = false;
+                    let pixels = -dy.clamp(-3000., 3000.) as i32;
+                    self.r.delta = self.r.delta.saturating_add(pixels);
+                    self.r.scroll = self.r.scroll.saturating_add(pixels);
+                }
+            }
+            WindowEvent::Ime(Ime::Commit(s)) => self.insert(&s),
+            WindowEvent::KeyboardInput { event, .. } if event.state.is_pressed() => {
+                self.key(event.logical_key)
+            }
+            WindowEvent::RedrawRequested => {
+                if sz.width == 0 || sz.height == 0 {
+                    return;
+                }
+                let start = Instant::now();
+                let surface = self.surface.as_mut().unwrap();
+                if surface
+                    .resize(sz.width.try_into().unwrap(), sz.height.try_into().unwrap())
+                    .is_err()
+                {
+                    return;
+                }
+                let Ok(mut b) = surface.buffer_mut() else {
+                    return;
+                };
+                if b.age() != 1 {
+                    self.r.scroll = 0
+                }
+                let damage = self.r.scroll != 0 && self.r.doc.is_some();
+                self.r.draw(
+                    &mut b,
+                    sz.width as i32,
+                    sz.height as i32,
+                    dpi,
+                    platform::dark(&win),
+                );
+                let top = (39. * dpi).round() as u32;
+                if damage && sz.height > top {
+                    let _ = b.present_with_damage(&[softbuffer::Rect {
+                        x: 0,
+                        y: top,
+                        width: sz.width.try_into().unwrap(),
+                        height: (sz.height - top).try_into().unwrap(),
+                    }]);
+                } else {
+                    let _ = b.present();
+                }
+                let jobs = std::mem::take(&mut self.r.fonts.jobs);
+                if self.worker.is_some() || !jobs.is_empty() {
+                    self.worker
+                        .get_or_insert_with(|| media::Worker::new(self.proxy.clone()))
+                        .sync(jobs)
+                }
+                self.after_frame(start, l);
+                return;
+            }
+            _ => return,
+        }
+        win.request_redraw();
+    }
+}
+impl App {
+    fn after_frame(&mut self, start: Instant, l: &ActiveEventLoop) {
+        let Some((f, k)) = self.bench else { return };
+        if f == usize::MAX {
+            return;
+        }
+        if self.r.doc.is_none() && !self.r.tabs.is_empty() {
+            if self.r.status != "正在打开…" {
+                eprintln!("{}", self.r.status);
+                l.exit()
+            }
+            return;
+        }
+        let n = self.r.doc.as_ref().map_or(0, |d| d.total);
+        if k == 0 && f == 0 {
+            println!(
+                "first_ms={:.2} rows={n} tabs={}",
+                self.started.elapsed().as_secs_f64() * 1000.,
+                self.r.tabs.len()
+            );
+        }
+        self.frames.push(start.elapsed().as_micros());
+        if self.soak && self.r.tabs.len() > 1 && k < 200 {
+            if k % 20 == 0 {
+                println!(
+                    "switch={} elapsed_ms={}",
+                    k,
+                    self.started.elapsed().as_millis()
+                )
+            }
+            self.r.save();
+            self.activate(k % self.r.tabs.len());
+            self.bench = Some((0, k + 1));
+        } else if self.soak && self.r.tabs.len() == 1 && n > 0 && f < 20000 {
+            if f % 1000 == 0 {
+                #[cfg(unix)]
+                {
+                    let mut u: libc::rusage = unsafe { std::mem::zeroed() };
+                    unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut u) };
+                    println!(
+                        "leg={} peak={} used={} first={}",
+                        f / 1000,
+                        u.ru_maxrss,
+                        self.r.fonts.cache.used,
+                        self.r.first
+                    );
+                }
+            }
+            let q = (f % 1000 + 1) as f64 / 1000.;
+            let pct = if f / 1000 % 2 == 0 { q } else { 1. - q };
+            self.r.first = self.r.doc.as_ref().unwrap().seek(pct);
+            self.r.delta = 0;
+            self.bench = Some((f + 1, k))
+        } else if f < 120 && n > 0 && k == 0 {
+            self.r.delta += 48;
+            if f % 20 == 19 {
+                self.r.first = n * (f + 1) / 120;
+                self.r.delta = 0
+            }
+            self.bench = Some((f + 1, k))
+        } else if !self.soak && k + 1 < self.r.tabs.len() {
+            self.r.save();
+            self.activate(k);
+            self.bench = Some((0, k + 1));
+        } else {
+            self.frames.sort_unstable();
+            #[cfg(unix)]
+            {
+                let mut u: libc::rusage = unsafe { std::mem::zeroed() };
+                unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut u) };
+                println!("peak_rss={} bytes", u.ru_maxrss);
+            }
+            println!(
+                "frames={} p50_work_us={} p95_work_us={} p99_work_us={} max_us={} cache={} total_ms={}",
+                self.frames.len(),
+                self.frames[self.frames.len() / 2],
+                self.frames[self.frames.len() * 95 / 100],
+                self.frames[self.frames.len() * 99 / 100],
+                self.frames.last().unwrap(),
+                self.r.fonts.cache.used,
+                self.started.elapsed().as_millis()
+            );
+            self.bench = Some((usize::MAX, k));
+            l.exit();
+            return;
+        }
+        self.window.as_ref().unwrap().request_redraw();
+    }
+}
+fn main() {
+    let ev = EventLoop::<Msg>::with_user_event().build().unwrap();
+    let mut app = App::new(ev.create_proxy());
+    let mut files = vec![];
+    for arg in std::env::args_os().skip(1) {
+        if arg == "--idle-probe" {
+            app.idle_probe = true
+        } else if arg == "--stress" {
+            app.soak = true;
+            app.bench = Some((0, 0))
+        } else if arg == "--bench" {
+            app.bench = Some((0, 0))
+        } else {
+            files.push(PathBuf::from(arg))
+        }
+    }
+    app.open(files);
+    ev.run_app(&mut app).unwrap()
+}
+
+#[cfg(test)]
+mod checks {
+    use super::*;
+    use std::io::Write;
+    fn doc(b: &[u8]) -> Doc {
+        let mut f = tempfile::NamedTempFile::new().unwrap();
+        f.write_all(b).unwrap();
+        Doc::new(Source::open(f.path()).unwrap(), || false).unwrap()
+    }
+    #[test]
+    fn context() {
+        let mut d=doc(format!("# Heading\n\n[ref][Z]\n\n~~~rust\n/*\n{}\n*/\n~~~\n\nA|B\n---|---\nx|y\nx|z\n\n[z]: /ok\n","## not a heading\n".repeat(2000)).as_bytes());
+        assert_eq!(d.toc.n, 1);
+        assert_eq!(d.title(0).1, "Heading");
+        assert_eq!(
+            structure::definition(&d.src, &mut d.refs, "Z").as_deref(),
+            Some("/ok")
+        );
+        assert_eq!(d.rows.get(3).kind, structure::IN_COMMENT);
+        assert_eq!(d.rows.get(d.total - 1).kind, structure::ALT);
+        assert_eq!(d.code(2).unwrap().lines().count(), 2003);
+        let mut fonts = Fonts::new();
+        let r = layout::row(&mut d, 1, &mut fonts, 16, 720);
+        assert_eq!(r.links[0].3, "/ok");
+    }
+    #[test]
+    fn utf8_split() {
+        let t = "文".repeat(100000);
+        let mut d = doc(t.as_bytes());
+        let mut n = 0;
+        for i in 0..d.total {
+            let b = d.rows.get(i);
+            assert!(b.len <= 8192);
+            n += b.len as usize;
+        }
+        assert_eq!(n, t.len())
+    }
+    #[test]
+    fn spill() {
+        let mut a = index::Records::new(32);
+        for i in 0..9000 {
+            a.push(index::Block {
+                at: i,
+                ..Default::default()
+            })
+            .unwrap()
+        }
+        a.seal().unwrap();
+        for i in [0, 8999, 5050, 2, 1024] {
+            assert_eq!(a.get(i).at, i as u32)
+        }
+    }
+    #[test]
+    fn bounded() {
+        let mut c = Cache::new();
+        for i in 0..500 {
+            c.put(paint::Key::Page(i), vec![0u8; 65536], 65536);
+            assert!(c.used <= 4 << 20);
+        }
+    }
+    #[test]
+    #[ignore]
+    fn snapshot() {
+        let mut r = Reader::default();
+        let path = PathBuf::from("corpus/mixed-01.md").canonicalize().unwrap();
+        r.doc = Some(Doc::new(Source::open(&path).unwrap(), || false).unwrap());
+        r.tabs.push(Tab {
+            name: "FWMD · 阅读样本.md".into(),
+            path,
+            ..Default::default()
+        });
+        std::fs::create_dir_all("runs").unwrap();
+        for dark in [false, true] {
+            r.theme = Some(dark);
+            r.reset();
+            let mut b = vec![0; 1280 * 800];
+            r.draw(&mut b, 1280, 800, 1., false);
+            for _ in 0..8 {
+                if r.fonts.jobs.is_empty() {
+                    break;
+                }
+                for job in std::mem::take(&mut r.fonts.jobs) {
+                    let p = media::render(&job, || false);
+                    let size = p.as_ref().map_or(0, |v| v.rgba.capacity());
+                    r.fonts.cache.put(paint::Key::Media(job.key()), p, size);
+                }
+                r.fonts.cache.invalidate_rows();
+                r.draw(&mut b, 1280, 800, 1., false);
+            }
+            let bytes: Vec<u8> = b
+                .iter()
+                .flat_map(|x| x.to_be_bytes().into_iter().skip(1))
+                .collect();
+            image::save_buffer(
+                if dark {
+                    "runs/dark.png"
+                } else {
+                    "runs/preview.png"
+                },
+                &bytes,
+                1280,
+                800,
+                image::ColorType::Rgb8,
+            )
+            .unwrap();
+        }
+    }
+}
+
+#[cfg(test)]
+mod stress_tests {
+    use super::*;
+    #[test]
+    #[ignore]
+    fn thresholds() {
+        for len in [
+            15999999, 16000000, 16000001, 32000000, 64000000, 128000000, 255999999, 256000000,
+            256000001,
+        ] {
+            let start = Instant::now();
+            let file = PathBuf::from(format!("corpus/bytes-{len}.md"));
+            let src = Source::open(&file).unwrap();
+            let tier = src.stamp.tier();
+            assert_eq!(
+                tier,
+                if len <= 16000000 {
+                    1
+                } else if len <= 256000000 {
+                    2
+                } else {
+                    3
+                }
+            );
+            let mut d = Doc::new(src, || false).unwrap();
+            let elapsed = start.elapsed();
+            let mut fonts = Fonts::new();
+            fonts.cache.reset(false);
+            for percent in [0., 0.2, 0.5, 0.8, 1.] {
+                let i = d.seek(percent);
+                let r = layout::row(&mut d, i, &mut fonts, 16, 780);
+                assert!(r.h > 0)
+            }
+            let bytes = d.index_bytes();
+            println!(
+                "bytes={len} tier={tier} blocks={} toc={} index_capacity={} index_time={elapsed:?}",
+                d.total, d.toc.n, bytes
+            );
+            assert!(bytes < if tier == 1 { 12 << 20 } else { 1000000 });
+        }
+    }
+    #[test]
+    #[ignore]
+    fn image_and_graphs() {
+        let path = std::fs::canonicalize("corpus/small.md").unwrap();
+        let mut doc = Doc::new(Source::open(&path).unwrap(), || false).unwrap();
+        let mut fonts = Fonts::new();
+        let mut pixels = vec![0; 1280 * 800];
+        let mut c = Canvas {
+            p: &mut pixels,
+            w: 1280,
+            top: 0,
+            bottom: 800,
+            c: LIGHT,
+            d: 1.,
+            fonts: &mut fonts,
+        };
+        let mut pass = [0; 4];
+        let mut failed = [0; 4];
+        for i in 0..doc.total {
+            let r = layout::row(&mut doc, i, c.fonts, 16, 860);
+            layout::paint(&mut c, &r, 0, 0, 16, 860, None);
+            for job in std::mem::take(&mut c.fonts.jobs) {
+                let pic = media::render(&job, || false);
+                if pic.is_some() {
+                    pass[job.kind as usize] += 1
+                } else {
+                    failed[job.kind as usize] += 1
+                }
+            }
+        }
+        println!("pass={pass:?}, fallback={failed:?}");
+        assert_eq!(pass, [6, 2, 1, 1]);
+        assert_eq!(failed, [1, 1, 0, 0])
+    }
+}
+
+#[cfg(test)]
+mod more {
+    use super::*;
+    #[test]
+    fn retained_pixels() {
+        let mut f = tempfile::NamedTempFile::new().unwrap();
+        use std::io::Write;
+        for k in 0..500 {
+            writeln!(f, "## Heading {k}\n\nLine value **section** {k}.\n").unwrap();
+        }
+        let mut r = Reader::default();
+        r.tabs.push(Tab::default());
+        r.doc = Some(Doc::new(Source::open(f.path()).unwrap(), || false).unwrap());
+        let mut buf = vec![0; 840 * 550];
+        r.draw(&mut buf, 840, 550, 1., false);
+        for dy in [20, 20, 53, 80, -20, 118, -72, -30] {
+            r.delta += dy;
+            r.scroll = dy;
+            r.draw(&mut buf, 840, 550, 1., false);
+            let mut other = vec![0; 840 * 550];
+            r.draw(&mut other, 840, 550, 1., false);
+            let n = buf.iter().zip(other.iter()).filter(|(a, b)| a != b).count();
+            assert_eq!(n, 0, "dy={dy}, first={}", r.first);
+        }
+    }
+}

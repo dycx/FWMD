@@ -1,0 +1,9 @@
+   Compiling fwmd-corpus v0.1.0 (./tools)
+    Finished `release` profile [optimized] target(s) in 0.19s
+     Running unittests src/main.rs (tools/target/release/build/fwmd-corpus/74a325e6eccaf63c/out/fwmd_corpus-74a325e6eccaf63c)
+
+running 1 test
+test deterministic ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+

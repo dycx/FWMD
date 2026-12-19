@@ -1,0 +1,315 @@
+use crate::{
+    platform,
+    source::{PAGE, Source},
+};
+use lru::LruCache;
+use std::{any::Any, rc::Rc};
+use swash::{
+    CacheKey, FontRef,
+    scale::{Render, ScaleContext, Source as Outline, image::Image},
+};
+#[derive(Clone, Copy, Hash, PartialEq, Eq)]
+pub enum Key {
+    Shaped(u16, i32, u8),
+    Glyph(char, i32, u8),
+    Page(u64),
+    Row(usize),
+    Media(u64),
+}
+pub struct Cache {
+    map: LruCache<Key, (Rc<dyn Any>, usize)>,
+    pub used: usize,
+    cap: usize,
+    pg: usize,
+}
+impl Cache {
+    pub fn new() -> Self {
+        Self {
+            map: LruCache::unbounded(),
+            cap: 4 << 20,
+            used: 0,
+            pg: 0,
+        }
+    }
+    pub fn reset(&mut self, small: bool) {
+        self.map = LruCache::unbounded();
+        self.used = 0;
+        self.pg = 0;
+        self.cap = if small { 4 } else { 16 } << 20;
+    }
+    pub fn invalidate_rows(&mut self) {
+        let rows: Vec<_> = self
+            .map
+            .iter()
+            .filter_map(|(k, _)| matches!(k, Key::Row(_)).then_some(*k))
+            .collect();
+        for k in rows {
+            if let Some((_, s)) = self.map.pop(&k) {
+                self.used -= s
+            }
+        }
+    }
+    pub fn get<T: 'static>(&mut self, k: Key) -> Option<Rc<T>> {
+        self.map.get(&k)?.0.clone().downcast().ok()
+    }
+    pub fn put<T: 'static>(&mut self, k: Key, v: T, size: usize) -> Rc<T> {
+        let v = Rc::new(v);
+        let size = size + std::mem::size_of::<T>() + 192;
+        if size > self.cap {
+            return v;
+        }
+        let page = matches!(k, Key::Page(_));
+        if let Some((_, s)) = self.map.pop(&k) {
+            self.used -= s;
+            if page {
+                self.pg -= 1
+            }
+        }
+        while self.used + size > self.cap || page && self.pg >= 63 {
+            if let Some((key, (_, bytes))) = self.map.pop_lru() {
+                self.used -= bytes;
+                if matches!(key, Key::Page(_)) {
+                    self.pg -= 1
+                }
+            } else {
+                break;
+            }
+        }
+        self.used += size;
+        if page {
+            self.pg += 1
+        }
+        self.map.put(k, (v.clone(), size));
+        v
+    }
+    pub fn bytes(&mut self, s: &Source, mut pos: u64, mut len: usize) -> std::io::Result<Vec<u8>> {
+        if s.data.is_some() {
+            return s.read(pos, len);
+        }
+        let mut out = Vec::with_capacity(len);
+        while len > 0 {
+            let base = pos / PAGE as u64 * PAGE as u64;
+            let key = Key::Page(base);
+            let page = if let Some(v) = self.get::<Vec<u8>>(key) {
+                v
+            } else {
+                let n = (s.stamp.len - base).min(PAGE as u64) as usize;
+                let b = s.read(base, n)?;
+                self.put(key, b, n)
+            };
+            let i = (pos - base) as usize;
+            let take = (page.len() - i).min(len);
+            if take == 0 {
+                break;
+            }
+            out.extend_from_slice(&page[i..i + take]);
+            len -= take;
+            pos += take as u64;
+        }
+        Ok(out)
+    }
+}
+pub struct Glyph {
+    pub dx: i32,
+    pub img: Image,
+}
+struct Face(memmap2::Mmap, u32, CacheKey);
+pub struct Fonts {
+    data: [Option<harfrust::ShaperData>; 5],
+    pub jobs: Vec<crate::media::Job>,
+    pub dark: bool,
+    faces: [Option<Option<Face>>; 5],
+    sc: ScaleContext,
+    pub cache: Cache,
+}
+impl Fonts {
+    pub fn new() -> Self {
+        Self {
+            data: Default::default(),
+            jobs: vec![],
+            dark: false,
+            faces: [const { None }; 5],
+            sc: ScaleContext::new(),
+            cache: Cache::new(),
+        }
+    }
+    pub fn shape(
+        &mut self,
+        text: &str,
+        style: u8,
+        size: i32,
+    ) -> Option<(harfrust::GlyphBuffer, f32)> {
+        let i = (style & 1) as usize;
+        self.glyph(' ', size, style);
+        let data = &self.faces[i].as_ref()?.as_ref()?.0;
+        let font = harfrust::FontRef::from_index(data, 0).ok()?;
+        let shaper = self.data[i]
+            .get_or_insert_with(|| harfrust::ShaperData::new(&font))
+            .shaper(&font)
+            .build();
+        let scale = size as f32 / shaper.units_per_em() as f32;
+        let mut buf = harfrust::UnicodeBuffer::new();
+        buf.push_str(text);
+        buf.guess_segment_properties();
+        let shaped = shaper.shape(buf, &[]);
+        if shaped.glyph_infos().iter().any(|g| g.glyph_id == 0) {
+            return None;
+        }
+        Some((shaped, scale))
+    }
+    pub fn glyph(&mut self, ch: char, size: i32, style: u8) -> Rc<Glyph> {
+        self.by_id(ch, size, style, 0)
+    }
+    pub fn by_id(&mut self, ch: char, size: i32, style: u8, gid: u16) -> Rc<Glyph> {
+        let size = size.clamp(6, 160);
+        let family = if ch as u32 >= 0x2e80 {
+            3
+        } else if style & 2 != 0 {
+            2
+        } else {
+            style & 1
+        };
+        let key = if gid == 0 {
+            Key::Glyph(ch, size, family)
+        } else {
+            Key::Shaped(gid, size, family)
+        };
+        if let Some(v) = self.cache.get(key) {
+            return v;
+        }
+        let mut g = Glyph {
+            dx: size / 2,
+            img: Image::default(),
+        };
+        for i in [family as usize, 0, 3, 4] {
+            let f = self.faces[i].get_or_insert_with(|| {
+                let b = platform::font(i)?;
+                let r = FontRef::from_index(&b, 0)?;
+                let (offset, key) = (r.offset, r.key);
+                Some(Face(b, offset, key))
+            });
+            let Some(Face(data, offset, k)) = f else {
+                continue;
+            };
+            let font = FontRef {
+                data,
+                offset: *offset,
+                key: *k,
+            };
+            let id = if gid != 0 {
+                gid
+            } else {
+                font.charmap().map(ch)
+            };
+            if id == 0 {
+                continue;
+            }
+            let mut scaler = self.sc.builder(font).size(size as f32).hint(true).build();
+            let img = Render::new(&[Outline::Outline])
+                .render(&mut scaler, id)
+                .unwrap_or_default();
+            let dx = font
+                .glyph_metrics(&[])
+                .scale(size as f32)
+                .advance_width(id)
+                .round() as i32;
+            g = Glyph { dx: dx.max(1), img };
+            break;
+        }
+        let n = g.img.data.capacity();
+        self.cache.put(key, g, n)
+    }
+}
+pub const LIGHT: [u32; 12] = [
+    0xffffff, 0xf5f7fa, 0x242b36, 0x59677a, 0xdfe5ed, 0x155fc1, 0xe7f0ff, 0x187349, 0xa32c49,
+    0xf8edf0, 0xffe59b, 0x7043b5,
+];
+pub const DARK: [u32; 12] = [
+    0x1d2129, 0x171a20, 0xdce3ed, 0xa0adbf, 0x333d4c, 0x80b8ff, 0x283f61, 0x6cd49d, 0xff9caf,
+    0x382730, 0x695327, 0xc8a3ff,
+];
+pub fn blend(a: u32, b: u32, alpha: u32) -> u32 {
+    let x = alpha + 1;
+    let y = 256 - x;
+    (((a & 0xff00ff) * y + (b & 0xff00ff) * x) >> 8 & 0xff00ff)
+        | (((a & 0xff00) * y + (b & 0xff00) * x) >> 8 & 0xff00)
+}
+pub struct Canvas<'a> {
+    pub p: &'a mut [u32],
+    pub w: i32,
+    pub top: i32,
+    pub bottom: i32,
+    pub c: [u32; 12],
+    pub d: f64,
+    pub fonts: &'a mut Fonts,
+}
+impl Canvas<'_> {
+    pub fn u(&self, v: i32) -> i32 {
+        (v as f64 * self.d).round() as i32
+    }
+    pub fn rect(&mut self, x: i32, y: i32, w: i32, h: i32, color: u32) {
+        let a = x.max(0);
+        let b = (x + w).min(self.w);
+        if b <= a {
+            return;
+        }
+        for j in y.max(self.top)..(y + h).min(self.bottom) {
+            let k = j * self.w;
+            self.p[(k + a) as usize..(k + b) as usize].fill(color)
+        }
+    }
+    pub fn rounded(&mut self, x: i32, y: i32, w: i32, h: i32, color: u32) {
+        let r = (h / 6).clamp(1, 4);
+        self.rect(x + r, y, w - 2 * r, h, color);
+        self.rect(x, y + r, w, h - 2 * r, color);
+        if r > 1 {
+            self.rect(x + 1, y + 1, w - 2, h - 2, color)
+        }
+    }
+    pub fn draw(&mut self, g: &Glyph, x: i32, base: i32, color: u32, style: u8) {
+        let r = &g.img.placement;
+        let w = r.width as i32;
+        let h = r.height as i32;
+        let y = base - r.top;
+        let x = x + r.left;
+        for j in (self.top - y).max(0)..h.min(self.bottom - y) {
+            let x = x + if style & 4 != 0 { (r.top - j) / 5 } else { 0 };
+            for i in 0.max(-x)..w.min(self.w - x) {
+                let a = g.img.data[(j * w + i) as usize];
+                if a == 0 {
+                    continue;
+                }
+                let idx = ((y + j) * self.w + x + i) as usize;
+                let p = &mut self.p[idx];
+                *p = blend(*p, color, a as u32);
+                if style & 1 != 0 && x + i + 1 < self.w {
+                    self.p[idx + 1] = blend(self.p[idx + 1], color, a as u32 / 2);
+                }
+            }
+        }
+    }
+    pub fn text(
+        &mut self,
+        s: &str,
+        mut x: i32,
+        y: i32,
+        size: i32,
+        color: u32,
+        max: i32,
+        style: u8,
+    ) -> i32 {
+        let end = x + max;
+        for ch in s.chars() {
+            if ch == '\n' {
+                break;
+            }
+            let g = self.fonts.glyph(ch, size, style);
+            if x + g.dx > end {
+                break;
+            }
+            self.draw(&g, x, y + size, color, style);
+            x += g.dx;
+        }
+        x
+    }
+}

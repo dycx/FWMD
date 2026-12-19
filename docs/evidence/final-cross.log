@@ -1,0 +1,15 @@
+    Finished `release` profile [optimized] target(s) in 14.85s
+  Name: advapi32.dll
+  Name: api-ms-win-core-synch-l1-2-0.dll
+  Name: bcryptprimitives.dll
+  Name: dwmapi.dll
+  Name: gdi32.dll
+  Name: imm32.dll
+  Name: KERNEL32.dll
+  Name: ntdll.dll
+  Name: ole32.dll
+  Name: shell32.dll
+  Name: user32.dll
+  Name: uxtheme.dll
+ 13831168 dist/FWMD.exe
+f9928a9110a0252ba8730aa7ff679c348420b71fcc86c0b3b70584bd7b973351  dist/FWMD.exe

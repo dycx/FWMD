@@ -1,0 +1,1 @@
+Vendored Rust library from mermaid-rs-renderer 0.3.1 (crates.io, MIT). The reader disables the CLI and PNG features. The text_metrics module uses a host callback instead of scanning system fonts or keeping its own unbounded maps or persistent font files. The manifest omits development dependencies.

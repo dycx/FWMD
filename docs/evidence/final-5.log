@@ -1,0 +1,13 @@
+first_ms=106.13 rows=18142 tabs=5
+switch=0 elapsed_ms=106
+switch=20 elapsed_ms=403
+switch=40 elapsed_ms=698
+switch=60 elapsed_ms=986
+switch=80 elapsed_ms=1274
+switch=100 elapsed_ms=1562
+switch=120 elapsed_ms=1846
+switch=140 elapsed_ms=2131
+switch=160 elapsed_ms=2417
+switch=180 elapsed_ms=2699
+peak_rss=126418944 bytes
+frames=201 p50_work_us=3241 p95_work_us=3523 p99_work_us=3581 max_us=3643 cache=109232 total_ms=2979

@@ -1,0 +1,30 @@
+[package]
+name = "fwmd"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+winit = "0.30"
+softbuffer = "0.4"
+swash = "0.2"
+harfrust = "0.5"
+rfd = {version="0.15",default-features=false}
+arboard = {version="3",default-features=false}
+lru = "0.16"
+memchr = "2"
+tempfile = "3"
+libc = "0.2"
+memmap2 = "0.9"
+pulldown-cmark = { version="0.13",default-features=false,features=["simd"] }
+notify = "8"
+image = { version="0.25",default-features=false,features=["png","jpeg","webp"] }
+mermaid-rs-renderer = {path="vendor/mermaid",default-features=false}
+latex-rust = {version="1",default-features=false}
+resvg = {version="0.47",default-features=false,features=["text","memmap-fonts"]}
+
+[profile.release]
+opt-level = 3
+strip = true
+lto = "thin"
+codegen-units = 8
