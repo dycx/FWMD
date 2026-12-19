@@ -1,6 +1,7 @@
 use crate::source::Source;
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::sync::{Arc, Mutex};
 #[derive(Clone, Copy, Debug, Default)]
 #[repr(C)]
 pub struct Block {
@@ -34,7 +35,7 @@ impl Block {
 pub struct Records {
     pub buckets: Vec<u32>,
     buf: Vec<Block>,
-    disk: Option<File>,
+    disk: Option<Arc<Mutex<File>>>,
     first: usize,
     pub n: usize,
     limit: usize,
@@ -70,10 +71,17 @@ impl Records {
         Ok(())
     }
     fn flush(&mut self) -> io::Result<()> {
-        if self.disk.is_none() {
-            self.disk = Some(tempfile::tempfile()?)
+        if self.buf.is_empty() {
+            return Ok(());
         }
-        let mut file = io::BufWriter::new(self.disk.as_mut().unwrap());
+        if self.disk.is_none() {
+            self.disk = Some(Arc::new(Mutex::new(tempfile::tempfile()?)))
+        }
+        // Snapshot readers and the append-only writer share a file position
+        // on Windows too. Seek and transfer under the same short lock.
+        let mut disk = self.disk.as_ref().unwrap().lock().unwrap();
+        disk.seek(SeekFrom::End(0))?;
+        let mut file = io::BufWriter::new(&mut *disk);
         for b in &self.buf {
             file.write_all(&b.bytes())?
         }
@@ -82,6 +90,17 @@ impl Records {
         self.first = self.n;
         self.limit = 4096;
         Ok(())
+    }
+    fn snapshot(&mut self) -> io::Result<Self> {
+        self.flush()?;
+        Ok(Self {
+            buckets: self.buckets.clone(),
+            buf: Vec::new(),
+            disk: self.disk.clone(),
+            first: self.n,
+            n: self.n,
+            limit: 1024,
+        })
     }
     pub fn seal(&mut self) -> io::Result<()> {
         if self.disk.is_some() {
@@ -97,10 +116,14 @@ impl Records {
             let Some(file) = self.disk.as_mut() else {
                 return Block::default();
             };
+            let mut file = file.lock().unwrap();
             self.first = i / 1024 * 1024;
             let mut bytes = [0; 16384];
             let n = (self.n - self.first).min(1024) * 16;
             self.buf.clear();
+            // A short last page read first must not cause geometric growth
+            // beyond the snapshot's single 1024-record window on a reverse jump.
+            self.buf.reserve_exact(1024);
             if file.seek(SeekFrom::Start(self.first as u64 * 16)).is_err()
                 || file.read_exact(&mut bytes[..n]).is_err()
             {
@@ -153,9 +176,65 @@ pub struct Doc {
     pub refs: Records,
     pub toc: Records,
     pub heights: Vec<i32>,
+    pub indexed: u64,
+    pub waiting_for_refs: bool,
 }
 impl Doc {
+    // A blocked viewport depends on the definition table, not on how
+    // many rows have accumulated after it. EOF also settles missing labels.
+    pub fn still_waiting(&self, update: &Self) -> bool {
+        self.partial()
+            && self.waiting_for_refs
+            && update.partial()
+            && self.src.stamp == update.src.stamp
+            && self.refs.n == update.refs.n
+    }
+    pub fn partial(&self) -> bool {
+        self.indexed < self.src.stamp.len
+    }
+
+    // Snapshot only irrevocably emitted records. Keep one trailing record
+    // for inline lookahead and fenced-code continuation. Never finalize the
+    // scanner at a page boundary. A snapshot owns only three 16 KiB windows,
+    // hash heads, the group directory and the height tree.
+    fn prefix(
+        src: &Source,
+        a: &mut crate::structure::Structure,
+        indexed: u64,
+        permit: crate::budget::Lease,
+    ) -> io::Result<Self> {
+        let total = a.rows.n - 1;
+        let mut tree = Tree(vec![0; a.estimates.len()]);
+        for (i, &n) in a.estimates.iter().enumerate() {
+            tree.update(i, n * 100)
+        }
+        let mut toc = a.toc.snapshot()?;
+        if toc.n > 0 && toc.get(toc.n - 1).aux as usize >= total {
+            toc.n -= 1
+        }
+        Ok(Self {
+            src: src.clone(),
+            _index: permit,
+            rows: a.rows.snapshot()?,
+            groups: a.groups.clone(),
+            tree,
+            total,
+            refs: a.refs.snapshot()?,
+            toc,
+            heights: Vec::new(),
+            indexed,
+            waiting_for_refs: false,
+        })
+    }
     pub fn new(src: Source, cancel: impl Fn() -> bool) -> io::Result<Self> {
+        Self::stream(src, cancel, false, |_| {})
+    }
+    pub fn stream(
+        src: Source,
+        cancel: impl Fn() -> bool,
+        previews: bool,
+        mut publish: impl FnMut(Doc),
+    ) -> io::Result<Self> {
         let tier = src.stamp.tier();
         let len = src.stamp.len;
         use crate::budget::{INDEX, PAGED_INDEX, WORK};
@@ -170,6 +249,8 @@ impl Doc {
             return Ok(Self {
                 src,
                 _index: permit,
+                indexed: len,
+                waiting_for_refs: false,
                 total: len.div_ceil(4096) as usize,
                 rows: Records::new(1),
                 groups: vec![],
@@ -180,7 +261,24 @@ impl Doc {
             });
         }
         let _scan = WORK.take(3 << 20)?;
-        let a = crate::structure::Structure::build(&src, &cancel)?;
+        let a =
+            crate::structure::Structure::build(&src, &cancel, previews && tier == 2, |a, at| {
+                if cancel() {
+                    return Err(io::Error::other("已取消"));
+                }
+                // Two snapshots at most, including a pending winit event. Skip
+                // intermediate publications under backpressure, never the final one.
+                if a.rows.n >= 2
+                    && let Ok(lease) = PAGED_INDEX.take(240 * 1024)
+                {
+                    src.checked()?;
+                    publish(Self::prefix(&src, a, at, lease)?);
+                }
+                Ok(())
+            })?;
+        if tier == 2 {
+            src.checked()?;
+        }
         let total = a.rows.n;
         let mut tree = Tree(vec![0; a.groups.len()]);
         for (i, n) in a.estimates.into_iter().enumerate() {
@@ -189,6 +287,8 @@ impl Doc {
         let doc = Self {
             src,
             _index: permit,
+            indexed: len,
+            waiting_for_refs: false,
             rows: a.rows,
             groups: a.groups,
             tree,
@@ -333,5 +433,85 @@ impl Doc {
             + self.heights.capacity() * 4
             + (self.toc.buf.capacity() + self.rows.buf.capacity() + self.refs.buf.capacity()) * 16
             + std::mem::size_of::<Self>()
+    }
+}
+
+#[test]
+fn cancel_or_replace_after_prefix() {
+    let _session = crate::budget::reader_session();
+    for replace in [false, true] {
+        let mut f = tempfile::NamedTempFile::new().unwrap();
+        f.write_all(b"# First\n\nparagraph\n\n").unwrap();
+        f.as_file().set_len(40_000_000).unwrap();
+        let seen = std::cell::Cell::new(0);
+        let result = Doc::stream(
+            Source::open(f.path()).unwrap(),
+            || !replace && seen.get() > 0,
+            true,
+            |_| {
+                seen.set(seen.get() + 1);
+                if replace {
+                    f.as_file().set_len(0).unwrap()
+                }
+            },
+        );
+        assert_eq!(seen.get(), 1);
+        assert!(result.is_err());
+        assert_eq!(crate::budget::PAGED_INDEX.live(), 0);
+    }
+}
+
+#[test]
+fn incremental_and_whole_indexes_agree_on_different_page_boundaries() {
+    use crate::source::SCAN_PAGE;
+    let _session = crate::budget::reader_session();
+    let mut file = tempfile::NamedTempFile::new().unwrap();
+    let piece = format!(
+        "## 标题\r\n\r\n[link][end] [^f]\r\n\r\nA|B\n:--|--:\n甲|乙\n\n~~~rust\n/*\n{}*/\n~~~\n\n42. once\n{}\n**bold\n{}end**\n\n",
+        "let n=1;\n".repeat(80),
+        "1. again\n".repeat(38),
+        "continuation 中文\r\n".repeat(200)
+    );
+    for _ in 0..100 {
+        file.write_all(piece.as_bytes()).unwrap()
+    }
+    file.seek(SeekFrom::Start(16_500_000)).unwrap();
+    file.write_all(b"\r\n\r\n[end]:\n  <doc.md>\n\n[^f]: note\n")
+        .unwrap();
+    file.flush().unwrap();
+    let src = Source::open(file.path()).unwrap();
+    let mut partials = 0;
+    let mut streamed = Doc::stream(
+        src.clone(),
+        || false,
+        true,
+        |mut d| {
+            partials += 1;
+            for i in (0..d.total).rev().step_by(101) {
+                let _ = d.rows.get(i);
+            }
+            assert!(d.index_bytes() <= 240 * 1024);
+        },
+    )
+    .unwrap();
+    assert!(partials >= 2);
+    SCAN_PAGE.with(|p| p.set(32761));
+    let result = Doc::new(src, || false);
+    SCAN_PAGE.with(|p| p.set(256000));
+    let mut whole = result.unwrap();
+    assert_eq!(streamed.total, whole.total);
+    assert_eq!(streamed.groups, whole.groups);
+    assert_eq!(streamed.tree.0, whole.tree.0);
+    assert_eq!(streamed.toc.n, 100);
+    assert_eq!(streamed.refs.n, 2);
+    for (a, b) in [
+        (&mut streamed.rows, &mut whole.rows),
+        (&mut streamed.toc, &mut whole.toc),
+        (&mut streamed.refs, &mut whole.refs),
+    ] {
+        assert_eq!(a.n, b.n);
+        for i in (0..a.n).rev() {
+            assert_eq!(a.get(i).bytes(), b.get(i).bytes(), "record {i}")
+        }
     }
 }

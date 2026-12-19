@@ -259,6 +259,15 @@ impl Reader {
             );
             top += c.u(30)
         }
+        if doc.partial() {
+            c.rect(
+                0,
+                bar - 2,
+                (w as u64 * doc.indexed / doc.src.stamp.len) as i32,
+                2,
+                col[5],
+            );
+        }
         self.hit.clear();
         let mut link_bytes = 0;
         let aside = if self.toc && w >= c.u(640) {
@@ -408,13 +417,40 @@ impl Reader {
         c.rect(w - c.u(10), pos, c.u(6), sh, col[3]);
     }
 }
-type Request = (u64, PathBuf);
+type Request = (u64, PathBuf, bool);
+#[derive(Default, Clone, Copy)]
+struct Timing {
+    read_us: u128,
+    index_us: u128,
+    ready_us: u128,
+}
+// One pending publication across generations. The window can consume it
+// before winit delivers its wakeup, including on the first OS draw callback.
+#[derive(Default)]
+struct Mailbox(Mutex<Option<(u64, Box<std::io::Result<Doc>>, Timing)>>);
+impl Mailbox {
+    fn publish(&self, id: u64, d: std::io::Result<Doc>, t: Timing) -> bool {
+        self.0
+            .lock()
+            .unwrap()
+            .replace((id, Box::new(d), t))
+            .is_none()
+    }
+    fn take(&self, id: u64) -> Option<(Box<std::io::Result<Doc>>, Timing)> {
+        self.0
+            .lock()
+            .unwrap()
+            .take()
+            .filter(|item| item.0 == id)
+            .map(|(_, doc, t)| (doc, t))
+    }
+}
 enum Msg {
     Changed(Arc<Mutex<Vec<PathBuf>>>),
     Found(u64, search::Hits),
     Picture(media::Reply),
     Idle,
-    Loaded(u64, Box<std::io::Result<Doc>>),
+    Ready,
 }
 struct App {
     idle_probe: bool,
@@ -439,26 +475,55 @@ struct App {
     request: Arc<Mutex<Option<Request>>>,
     kick: mpsc::SyncSender<()>,
     started: Instant,
+    timing: Timing,
+    first_sent: bool,
+    ready: Arc<Mailbox>,
+    adopted_us: u128,
+    loading_frames: u32,
+    pending_seek: Option<f64>,
     bench: Option<(usize, usize)>,
     frames: Vec<u128>,
 }
 impl App {
     fn new(proxy: EventLoopProxy<Msg>) -> Self {
+        let started = Instant::now();
         let notify = proxy.clone();
         let generation = Arc::new(AtomicU64::new(0));
         let request = Arc::new(Mutex::new(None::<Request>));
         let (kick, rx) = mpsc::sync_channel(1);
         let g = generation.clone();
         let q = request.clone();
+        let ready = Arc::new(Mailbox::default());
+        let mailbox = ready.clone();
         std::thread::spawn(move || {
             while rx.recv().is_ok() {
                 let req = q.lock().unwrap().take();
-                if let Some((id, p)) = req {
+                if let Some((id, p, preview)) = req {
                     let stale = || g.load(Ordering::Acquire) != id;
-                    let result = Source::open(&p).and_then(|s| Doc::new(s, stale));
-                    if !stale() {
-                        let _ = notify.send_event(Msg::Loaded(id, Box::new(result)));
-                    }
+                    let read = Instant::now();
+                    let src = Source::open(&p);
+                    let read_us = read.elapsed().as_micros();
+                    let index = Instant::now();
+                    let send = |d| {
+                        if !stale() {
+                            let t = Timing {
+                                read_us,
+                                index_us: index.elapsed().as_micros(),
+                                ready_us: started.elapsed().as_micros(),
+                            };
+                            if mailbox.publish(id, d, t) {
+                                let _ = notify.send_event(Msg::Ready);
+                            }
+                        }
+                    };
+                    let result = src.and_then(|s| {
+                        if preview && s.stamp.tier() == 2 {
+                            Doc::stream(s, stale, true, |d| send(Ok(d)))
+                        } else {
+                            Doc::new(s, stale)
+                        }
+                    });
+                    send(result);
                 }
             }
         });
@@ -483,10 +548,97 @@ impl App {
             generation,
             request,
             kick,
-            started: Instant::now(),
+            started,
+            timing: Timing::default(),
+            first_sent: false,
+            ready,
+            adopted_us: 0,
+            loading_frames: 0,
+            pending_seek: None,
             bench: None,
             frames: vec![],
         }
+    }
+    fn adopt(&mut self) -> bool {
+        let Some((result, timing)) = self.ready.take(self.generation.load(Ordering::Acquire))
+        else {
+            return false;
+        };
+        if let Ok(next) = result.as_ref()
+            && self
+                .r
+                .doc
+                .as_ref()
+                .is_some_and(|current| current.still_waiting(next))
+        {
+            return false;
+        }
+        self.adopted_us = self.started.elapsed().as_micros();
+        #[cfg(target_os = "macos")]
+        {
+            self.presented = None;
+        }
+        self.r.scroll = 0;
+        self.timing = timing;
+        match *result {
+            Ok(doc)
+                if self
+                    .r
+                    .doc
+                    .as_ref()
+                    .is_some_and(|old| old.partial() && old.src.stamp == doc.src.stamp) =>
+            {
+                let done = !doc.partial();
+                // Same scanner, immutable prefix. Preserve the top row and
+                // intra-row pixel offset instead of a second fuzzy search.
+                if self.r.doc.as_ref().unwrap().waiting_for_refs {
+                    self.r.fonts.cache.invalidate_rows();
+                }
+                if done && let Some(pct) = self.pending_seek.take() {
+                    self.r.first = doc.seek(pct);
+                    self.r.delta = 0;
+                }
+                self.r.doc = Some(doc);
+                if done {
+                    self.query(false)
+                }
+            }
+            Ok(mut doc) => {
+                if self.r.doc.is_some() {
+                    self.r.save()
+                }
+                let t = &mut self.r.tabs[self.r.active];
+                let mut anchor = t.anchor;
+                if !t.sample.is_empty() && anchor > 0 {
+                    let base = anchor.saturating_sub(128000).min(doc.src.stamp.len);
+                    let n = (doc.src.stamp.len - base).min(256000) as usize;
+                    if let Ok(bytes) = doc.src.read(base, n)
+                        && let Some(v) = memchr::memmem::find_iter(&bytes, &t.sample)
+                            .min_by_key(|k| (base + *k as u64).abs_diff(anchor))
+                    {
+                        anchor = base + v as u64
+                    }
+                }
+                self.r.first = doc.locate(anchor);
+                self.r.delta = t.delta;
+                t.dirty = false;
+                self.r.doc = Some(doc);
+                self.r.reset();
+                self.query(true);
+                if let Some(w) = &self.window {
+                    w.set_ime_allowed(self.find_open())
+                }
+            }
+            Err(err) => {
+                if self.r.doc.as_ref().is_some_and(Doc::partial) {
+                    self.r.doc = None;
+                    self.r.reset();
+                }
+                self.r.status = err.to_string()
+            }
+        }
+
+        true
     }
     fn watch(&mut self) {
         if self.watch.is_none() && !self.r.tabs.is_empty() {
@@ -500,6 +652,7 @@ impl App {
         self.watch();
         self.r.hits = Default::default();
         self.r.jump = None;
+        self.pending_seek = None;
         if let Some(s) = &self.search {
             s.send(None)
         }
@@ -518,7 +671,7 @@ impl App {
         r.status.clear();
         if let Some(t) = r.tabs.get(k) {
             r.status = "正在打开…".into();
-            *self.request.lock().unwrap() = Some((id, t.path.clone()));
+            *self.request.lock().unwrap() = Some((id, t.path.clone(), t.anchor == 0));
             let _ = self.kick.try_send(());
         }
     }
@@ -580,6 +733,9 @@ impl App {
     fn drag(&mut self, height: i32) {
         if let Some(d) = &self.r.doc {
             let pct = ((self.mouse.1 - 58) as f64 / (height - 77).max(1) as f64).clamp(0., 1.);
+            if d.partial() {
+                self.pending_seek = Some(pct)
+            }
             self.r.first = d.seek(pct);
             self.r.delta = 0;
         }
@@ -609,7 +765,7 @@ impl App {
             .r
             .doc
             .as_ref()
-            .filter(|_| t.find && !t.query.is_empty())
+            .filter(|d| !d.partial() && t.find && !t.query.is_empty())
             .map(|d| (d.src.clone(), t.query.clone(), t.hit));
         if self.search.is_some() || arg.is_some() {
             self.search
@@ -698,10 +854,14 @@ impl App {
                 self.activate((self.r.active + if self.mods.shift_key() { n - 1 } else { 1 }) % n)
             }
             Key::Named(NamedKey::Home) => {
+                self.pending_seek = None;
                 self.r.first = 0;
                 self.r.delta = 0
             }
             Key::Named(NamedKey::End) => {
+                if self.r.doc.as_ref().is_some_and(Doc::partial) {
+                    self.pending_seek = Some(1.)
+                }
                 self.r.first = self.r.doc.as_ref().map_or(0, |d| d.total.saturating_sub(1));
                 self.r.delta = 0
             }
@@ -769,6 +929,10 @@ impl ApplicationHandler<Msg> for App {
         self.surface = Some(Surface::new(&ctx, w.clone()).unwrap());
         self.window = Some(w.clone());
         sample("surface");
+        if self.bench.is_some() {
+            println!("window_us={}", self.started.elapsed().as_micros())
+        }
+        self.adopt();
         w.request_redraw();
     }
     fn user_event(&mut self, _: &ActiveEventLoop, e: Msg) {
@@ -799,7 +963,7 @@ impl ApplicationHandler<Msg> for App {
                     }
                     let t = &self.r.tabs[self.r.active];
                     let id = self.generation.fetch_add(1, Ordering::AcqRel) + 1;
-                    *self.request.lock().unwrap() = Some((id, t.path.clone()));
+                    *self.request.lock().unwrap() = Some((id, t.path.clone(), false));
                     let _ = self.kick.try_send(());
                 }
             }
@@ -846,35 +1010,9 @@ impl ApplicationHandler<Msg> for App {
                     w.request_redraw()
                 }
             }
-            Msg::Loaded(id, result) if self.generation.load(Ordering::Acquire) == id => {
-                match *result {
-                    Ok(mut doc) => {
-                        if self.r.doc.is_some() {
-                            self.r.save()
-                        }
-                        let t = &mut self.r.tabs[self.r.active];
-                        let mut anchor = t.anchor;
-                        if !t.sample.is_empty() && anchor > 0 {
-                            let base = anchor.saturating_sub(128000).min(doc.src.stamp.len);
-                            let n = (doc.src.stamp.len - base).min(256000) as usize;
-                            if let Ok(bytes) = doc.src.read(base, n)
-                                && let Some(v) = memchr::memmem::find_iter(&bytes, &t.sample)
-                                    .min_by_key(|k| (base + *k as u64).abs_diff(anchor))
-                            {
-                                anchor = base + v as u64
-                            }
-                        }
-                        self.r.first = doc.locate(anchor);
-                        self.r.delta = t.delta;
-                        t.dirty = false;
-                        self.r.doc = Some(doc);
-                        self.r.reset();
-                        self.query(true);
-                        if let Some(w) = &self.window {
-                            w.set_ime_allowed(self.find_open())
-                        }
-                    }
-                    Err(err) => self.r.status = err.to_string(),
+            Msg::Ready => {
+                if !self.adopt() {
+                    return;
                 }
                 if let Some(w) = &self.window {
                     w.request_redraw()
@@ -1007,7 +1145,8 @@ impl ApplicationHandler<Msg> for App {
                 }) {
                     if let Some(doc) = &mut self.r.doc {
                         if let Some(i) = url.strip_prefix("\0code:").and_then(|v| v.parse().ok()) {
-                            if let Ok(_copy) = budget::WORK.take(16 << 20)
+                            if !doc.partial()
+                                && let Ok(_copy) = budget::WORK.take(16 << 20)
                                 && let Some(t) = doc.code(i)
                             {
                                 platform::copy(&t)
@@ -1066,6 +1205,9 @@ impl ApplicationHandler<Msg> for App {
                     return;
                 }
                 let start = Instant::now();
+                if self.r.doc.is_none() && !self.r.tabs.is_empty() {
+                    self.adopt();
+                }
                 let dark = platform::dark(&win);
                 #[cfg(target_os = "macos")]
                 let scene = (sz, dpi.to_bits(), dark);
@@ -1110,6 +1252,11 @@ impl ApplicationHandler<Msg> for App {
                 let damage = self.r.scroll != 0 && self.r.doc.is_some();
                 self.r
                     .draw(&mut b, sz.width as i32, sz.height as i32, dpi, dark);
+                // A missing forward reference can still resolve at EOF. Never
+                // present or time a provisional frame with incorrect semantics.
+                if self.r.doc.as_ref().is_some_and(|d| d.waiting_for_refs) {
+                    return;
+                }
                 sample("drawn");
                 let top = (39. * dpi).round() as u32;
                 let result = if damage && sz.height > top {
@@ -1155,6 +1302,7 @@ impl App {
             return;
         }
         if self.r.doc.is_none() && !self.r.tabs.is_empty() {
+            self.loading_frames += 1;
             if self.r.status != "正在打开…" {
                 eprintln!("{}", self.r.status);
                 l.exit()
@@ -1162,12 +1310,38 @@ impl App {
             return;
         }
         let n = self.r.doc.as_ref().map_or(0, |d| d.total);
-        if k == 0 && f == 0 {
+        let partial = self.r.doc.as_ref().is_some_and(Doc::partial);
+        if k == 0 && f == 0 && !self.first_sent {
+            self.first_sent = true;
+            let t = self.timing;
+            println!(
+                "adopted_us={} loading_frames={}",
+                self.adopted_us, self.loading_frames
+            );
+            println!(
+                "read_us={} index_us={} ready_us={} frame_us={} partial={} indexed={}",
+                t.read_us,
+                t.index_us,
+                t.ready_us,
+                start.elapsed().as_micros(),
+                partial,
+                self.r.doc.as_ref().map_or(0, |d| d.indexed)
+            );
             println!(
                 "first_ms={:.2} rows={n} tabs={}",
                 self.started.elapsed().as_secs_f64() * 1000.,
                 self.r.tabs.len()
             );
+        }
+        if partial {
+            return;
+        }
+        if k == 0 && f == 0 {
+            println!(
+                "complete_us={} full_index_us={} rows={n}",
+                self.started.elapsed().as_micros(),
+                self.timing.index_us
+            )
         }
         self.frames.push(start.elapsed().as_micros());
         if self.soak && self.r.tabs.len() > 1 && k < 200 {
@@ -1520,4 +1694,23 @@ mod more {
             assert_eq!(n, 0, "dy={dy}, first={}", r.first);
         }
     }
+}
+
+#[test]
+fn mailbox_coalesces_and_discards_stale_generations() {
+    let slot = Mailbox::default();
+    let sample = || Err(std::io::Error::other("fixture"));
+    assert!(slot.publish(1, sample(), Timing::default()));
+    assert!(!slot.publish(
+        1,
+        sample(),
+        Timing {
+            ready_us: 123,
+            ..Timing::default()
+        }
+    ));
+    assert_eq!(slot.take(1).unwrap().1.ready_us, 123);
+    assert!(slot.take(1).is_none());
+    assert!(slot.publish(2, sample(), Timing::default()));
+    assert!(slot.take(3).is_none());
 }

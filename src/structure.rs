@@ -224,7 +224,12 @@ impl Structure {
         self.toc.seal()?;
         Ok(true)
     }
-    pub fn build(src: &Source, cancel: &impl Fn() -> bool) -> io::Result<Self> {
+    pub fn build(
+        src: &Source,
+        cancel: &impl Fn() -> bool,
+        previews: bool,
+        mut publish: impl FnMut(&mut Self, u64) -> io::Result<()>,
+    ) -> io::Result<Self> {
         let big = src.stamp.tier() > 1;
         let mut s = Self {
             toc: Records::new(if big { 4096 } else { 16384 }),
@@ -250,6 +255,7 @@ impl Structure {
                 estimates: vec![],
             };
         }
+        let mut next = if previews { 128_000u64 } else { u64::MAX };
         let mut cur = Block::default();
         let mut fence = None;
         let mut table = None;
@@ -263,11 +269,35 @@ impl Structure {
         scan(
             src,
             |offset, line| {
+                if offset >= next && s.rows.n >= 2 {
+                    publish(&mut s, offset)?;
+                    next = offset + 16_000_000;
+                }
                 let continuation = previous_fragment;
                 previous_fragment =
                     !line.ends_with('\n') && offset + (line.len() as u64) < src.stamp.len;
                 let at = offset as u32;
                 let len = line.len() as u32;
+                // ASCII alphabetic starts cannot introduce a block marker,
+                // a definition, a delimiter row, or a blank. Keep the same
+                // inline state and split limits as the general path.
+                if paragraph
+                    && cur.lines > 0
+                    && cur.lines < 100
+                    && cur.len + len <= 8192
+                    && !continuation
+                    && !previous_fragment
+                    && fence.is_none()
+                    && table.is_none()
+                    && pending_def.is_none()
+                    && line.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+                {
+                    ordered = None;
+                    inline = delimiters(inline, line);
+                    cur.lines += 1;
+                    cur.len += len;
+                    return Ok(());
+                }
                 let t = line.trim_end_matches(['\r', '\n']);
                 let trim = t.trim_start_matches(' ');
                 let ch = trim.as_bytes().first().copied().unwrap_or(0);

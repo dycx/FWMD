@@ -18,7 +18,7 @@ macro_rules! pools {
         pub fn report(){
             print!("admission_peak={} denied={} rust_live={} rust_peak={}", ALL.peak.load(Relaxed), DENIED.load(Relaxed), LIVE.load(Relaxed), HIGH.load(Relaxed));
             $(print!(" {}={}",stringify!($id),$id.peak.load(Relaxed));)*
-            println!(" PAGES={} frame={}",PAGES.peak.load(Relaxed),FRAME.load(Relaxed));
+            println!(" PAGES={} frame={} media_max_requested={} media_overruns={} media_rejected={}",PAGES.peak.load(Relaxed),FRAME.load(Relaxed),MEDIA_HIGH.load(Relaxed),MEDIA_OVER.load(Relaxed),MEDIA_REJECT.load(Relaxed));
         }
     }
 }
@@ -113,6 +113,72 @@ impl Drop for Lease {
     }
 }
 
+// Media is serial. Count *every* successful allocation and the entire new
+// size on realloc, never subtracting frees until the job is over. This is a
+// conservative upper bound on Rust heap acquired synchronously by that job.
+// The TLS slot is const-initialized with no destructor or heap allocation.
+pub const MEDIA_LIMIT: usize = 16 * M;
+const OFF: usize = usize::MAX;
+thread_local! {static REQUESTED:std::cell::Cell<usize>=const{std::cell::Cell::new(OFF)};}
+static MEDIA_HIGH: AtomicUsize = AtomicUsize::new(0);
+static MEDIA_OVER: AtomicUsize = AtomicUsize::new(0);
+static MEDIA_REJECT: AtomicUsize = AtomicUsize::new(0);
+fn requested(n: usize) {
+    let _ = REQUESTED.try_with(|counter| {
+        let used = counter.get();
+        if used != OFF {
+            counter.set(used.saturating_add(n).min(OFF - 1))
+        }
+    });
+}
+pub struct JobBudget {
+    limit: usize,
+    _thread: std::marker::PhantomData<std::rc::Rc<()>>,
+}
+impl JobBudget {
+    pub fn start(limit: usize) -> Self {
+        REQUESTED.with(|c| {
+            assert_eq!(c.get(), OFF);
+            c.set(0)
+        });
+        Self {
+            limit,
+            _thread: std::marker::PhantomData,
+        }
+    }
+    pub fn used(&self) -> usize {
+        REQUESTED.with(|c| c.get())
+    }
+    pub fn check(&self, bytes: usize) -> Option<()> {
+        if self
+            .used()
+            .checked_add(bytes)
+            .is_some_and(|n| n <= self.limit)
+        {
+            Some(())
+        } else {
+            MEDIA_REJECT.fetch_add(1, Relaxed);
+            None
+        }
+    }
+    pub fn buffer(&self, n: usize) -> Option<Vec<u8>> {
+        self.check(n)?;
+        let mut buf = Vec::new();
+        buf.try_reserve_exact(n).ok()?;
+        buf.resize(n, 0);
+        Some(buf)
+    }
+}
+impl Drop for JobBudget {
+    fn drop(&mut self) {
+        let used = REQUESTED.with(|c| c.replace(OFF));
+        MEDIA_HIGH.fetch_max(used, Relaxed);
+        if used > self.limit {
+            MEDIA_OVER.fetch_add(1, Relaxed);
+        }
+    }
+}
+
 // Independent telemetry. System includes transitive Rust allocations (also the
 // CG provider on macOS), but excludes Windows DIBs and native framework heaps.
 // Never make an infallible allocation abort as a means of enforcing a quota.
@@ -133,6 +199,7 @@ unsafe impl GlobalAlloc for Meter {
     unsafe fn alloc(&self, l: Layout) -> *mut u8 {
         let p = unsafe { System.alloc(l) };
         if !p.is_null() {
+            requested(l.size());
             add(l.size())
         }
         p
@@ -140,6 +207,7 @@ unsafe impl GlobalAlloc for Meter {
     unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
         let p = unsafe { System.alloc_zeroed(l) };
         if !p.is_null() {
+            requested(l.size());
             add(l.size())
         }
         p
@@ -151,6 +219,7 @@ unsafe impl GlobalAlloc for Meter {
     unsafe fn realloc(&self, p: *mut u8, l: Layout, n: usize) -> *mut u8 {
         let p = unsafe { System.realloc(p, l, n) };
         if !p.is_null() {
+            requested(n);
             if n > l.size() {
                 add(n - l.size())
             } else {
@@ -188,4 +257,19 @@ fn concurrent_admission() {
     assert_eq!(TEST.live(), 48);
     drop(held);
     assert_eq!(TEST.live(), 0)
+}
+
+#[test]
+fn job_rejects_before_allocating() {
+    let job = JobBudget::start(1024);
+    let buf = job.buffer(1024).unwrap();
+    assert_eq!(buf.len(), 1024);
+    assert!(job.buffer(1).is_none());
+    assert_eq!(job.used(), 1024);
+    drop(buf);
+    assert!(job.buffer(1).is_none());
+    drop(job);
+    let fresh = JobBudget::start(1024);
+    assert!(fresh.buffer(usize::MAX).is_none());
+    assert_eq!(fresh.used(), 0);
 }

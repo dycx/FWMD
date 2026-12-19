@@ -1,4 +1,8 @@
-use crate::{Msg, platform};
+use crate::{
+    Msg,
+    budget::{JobBudget, M, MEDIA_LIMIT},
+    platform,
+};
 use mermaid_rs_renderer as mm;
 use resvg::{tiny_skia, usvg};
 use std::{
@@ -55,7 +59,7 @@ impl Worker {
                     let id = job.key();
                     let stale = || !q.lock().unwrap().iter().any(|j| j.key() == id);
                     // Retain the admission until the UI transfers the result to the LRU.
-                    let permit = crate::budget::WORK.take(16 << 20).ok();
+                    let permit = crate::budget::WORK.take(MEDIA_LIMIT).ok();
                     let result = permit.as_ref().and_then(|_| {
                         std::panic::catch_unwind(|| render(&job, stale)).unwrap_or(None)
                     });
@@ -169,32 +173,73 @@ fn local(root: &Path, text: &str) -> Option<std::fs::File> {
     }
     Some(f)
 }
-fn photo(j: &Job, cancel: &impl Fn() -> bool) -> Option<Pic> {
-    let f = local(&j.root, &j.text)?;
-    let mut reader = image::ImageReader::new(BufReader::new(f.take(8_000_000)))
-        .with_guessed_format()
-        .ok()?;
-    let mut limits = image::Limits::default();
-    limits.max_image_width = Some(8192);
-    limits.max_image_height = Some(8192);
-    limits.max_alloc = Some(8 << 20);
-    reader.limits(limits);
-    use image::ImageDecoder;
-    let decoder = reader.into_decoder().ok()?;
-    let (w, h) = decoder.dimensions();
-    if decoder.total_bytes() > 6 << 20 || w as u64 * h as u64 > 3_000_000 || cancel() {
+const PIXELS: usize = 3 * M;
+const DECODE: usize = 6 * M;
+fn rgba_size(w: u32, h: u32) -> Option<usize> {
+    let n = (w as usize).checked_mul(h as usize)?.checked_mul(4)?;
+    (n > 0 && n <= PIXELS).then_some(n)
+}
+
+// Box average directly into premultiplied RGBA. No full-resolution RGBA
+// conversion and no second thumbnail. Input is native-endian from ImageDecoder.
+fn thumbnail(
+    raw: &[u8],
+    format: image::ColorType,
+    (w, h): (u32, u32),
+    (a, b): (u32, u32),
+    budget: &JobBudget,
+    cancel: &impl Fn() -> bool,
+) -> Option<Pic> {
+    use image::ColorType::*;
+    let channels = match format {
+        L8 | L16 => 1,
+        La8 | La16 => 2,
+        Rgb8 | Rgb16 => 3,
+        Rgba8 | Rgba16 => 4,
+        _ => return None,
+    };
+    let stride = format.bytes_per_pixel() as usize;
+    if a > w || b > h || (w as usize).checked_mul(h as usize)?.checked_mul(stride)? != raw.len() {
         return None;
     }
-    let (a, b, _) = dimensions(w as f32, h as f32, 1., j.width)?;
-    let img = image::DynamicImage::from_decoder(decoder).ok()?;
-    if cancel() {
-        return None;
-    }
-    let mut rgba = img.thumbnail_exact(a, b).into_rgba8().into_raw();
-    for px in rgba.chunks_exact_mut(4) {
-        let a = px[3] as u16;
-        for c in &mut px[..3] {
-            *c = (*c as u16 * a / 255) as u8
+    let mut rgba = budget.buffer(rgba_size(a, b)?)?;
+    for y in 0..b {
+        if y % 16 == 0 && cancel() {
+            return None;
+        }
+        let y0 = y * h / b;
+        let y1 = (y + 1) * h / b;
+        for x in 0..a {
+            let x0 = x * w / a;
+            let x1 = (x + 1) * w / a;
+            let mut sum = [0u64; 4];
+            for sy in y0..y1 {
+                for sx in x0..x1 {
+                    let i = (sy * w + sx) as usize * stride;
+                    let channel = |k: usize| {
+                        if stride == channels {
+                            raw[i + k] as u64
+                        } else {
+                            let p = i + k * 2;
+                            (u16::from_ne_bytes([raw[p], raw[p + 1]]) >> 8) as u64
+                        }
+                    };
+                    let alpha = if channels % 2 == 0 {
+                        channel(channels - 1)
+                    } else {
+                        255
+                    };
+                    for (k, v) in sum[..3].iter_mut().enumerate() {
+                        *v += alpha * channel(if channels < 3 { 0 } else { k })
+                    }
+                    sum[3] += alpha * 255;
+                }
+            }
+            let divisor = 255 * (x1 - x0) as u64 * (y1 - y0) as u64;
+            let i = ((y * a + x) * 4) as usize;
+            for k in 0..4 {
+                rgba[i + k] = ((sum[k] + divisor / 2) / divisor) as u8
+            }
         }
     }
     Some(Pic {
@@ -203,12 +248,117 @@ fn photo(j: &Job, cancel: &impl Fn() -> bool) -> Option<Pic> {
         rgba,
     })
 }
+
+fn photo(j: &Job, cancel: &impl Fn() -> bool, budget: &JobBudget) -> Option<Pic> {
+    let f = local(&j.root, &j.text)?;
+    let compressed = usize::try_from(f.metadata().ok()?.len()).ok()?;
+    if compressed > 8_000_000 || compressed == 0 {
+        return None;
+    }
+    let mut reader = image::ImageReader::new(BufReader::new(f.take(compressed as u64)))
+        .with_guessed_format()
+        .ok()?;
+    let format = reader.format()?;
+    // JPEG's ImageReader constructor buffers compressed input internally.
+    // Leave room for growth and for decoding before creating it.
+    let input = match format {
+        image::ImageFormat::Jpeg => compressed.checked_next_power_of_two()?.checked_mul(2)?,
+        image::ImageFormat::Png | image::ImageFormat::WebP => compressed,
+        _ => return None,
+    };
+    budget.check(input.checked_add(M)?)?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(8192);
+    limits.max_image_height = Some(8192);
+    limits.max_alloc = Some((6 * M) as u64);
+    reader.limits(limits);
+    use image::ImageDecoder;
+    let decoder = reader.into_decoder().ok()?;
+    let (w, h) = decoder.dimensions();
+    let bytes = usize::try_from(decoder.total_bytes()).ok()?;
+    let color = decoder.color_type();
+    if w > 8192 || h > 8192 || bytes > DECODE || w as u64 * h as u64 > 3_000_000 || cancel() {
+        return None;
+    }
+    let (a, b, _) = dimensions(w as f32, h as f32, 1., j.width)?;
+    // Budget the decoder scratch separately from the exact input/output
+    // pixel arrays, including a conservative allowance for codec internals.
+    let scratch = match format {
+        image::ImageFormat::Png => 6 * M,
+        image::ImageFormat::WebP => {
+            compressed.checked_add((w as usize * h as usize).checked_mul(12)?)?
+        }
+        _ => (w as usize * h as usize)
+            .checked_mul(6)?
+            .checked_add(256 * 1024)?,
+    };
+    budget.check(bytes.checked_add(rgba_size(a, b)?)?.checked_add(scratch)?)?;
+    let mut raw = budget.buffer(bytes)?;
+    decoder.read_image(&mut raw).ok()?;
+    if cancel() {
+        return None;
+    }
+    thumbnail(&raw, color, (w, h), (a, b), budget, cancel)
+}
+
+// Count all group bitmaps, including siblings, with resvg's two-pixel
+// anti-alias fringe. Disallow auxiliary render passes with an unknown size.
+fn layers(g: &usvg::Group, transform: tiny_skia::Transform, depth: u32) -> Option<usize> {
+    if depth > 48 {
+        return None;
+    }
+    let mut bytes = 0usize;
+    for node in g.children() {
+        let group = match node {
+            usvg::Node::Group(g) => &**g,
+            usvg::Node::Text(t) => t.flattened(),
+            usvg::Node::Path(_) => continue,
+            usvg::Node::Image(_) => return None,
+        };
+        let ts = transform.pre_concat(group.transform());
+        if group.should_isolate() {
+            let bbox = group.layer_bounding_box().transform(ts)?;
+            let w = (bbox.width().ceil() as u32).checked_add(4)?;
+            let h = (bbox.height().ceil() as u32).checked_add(4)?;
+            let bitmap = rgba_size(w, h)?;
+            bytes = bytes.checked_add(bitmap)?;
+            if let Some(clip) = group.clip_path() {
+                // Arrowhead markers use simple path clips. The renderer
+                // allocates one RGBA mask source and one one-byte mask.
+                if clip.clip_path().is_some()
+                    || !clip
+                        .root()
+                        .children()
+                        .iter()
+                        .all(|n| matches!(n, usvg::Node::Path(_)))
+                {
+                    return None;
+                }
+                bytes = bytes.checked_add(bitmap)?.checked_add(bitmap / 4)?;
+            }
+        }
+        bytes = bytes.checked_add(layers(group, ts, depth + 1)?)?;
+    }
+    Some(bytes)
+}
 pub fn render(j: &Job, cancel: impl Fn() -> bool) -> Option<Pic> {
+    let budget = JobBudget::start(MEDIA_LIMIT);
+    let result = render_inner(j, cancel, &budget);
+    budget.check(0)?;
+    #[cfg(test)]
+    {
+        let used = budget.used();
+        drop(budget);
+        eprintln!("media_kind={} requested={used}", j.kind);
+    }
+    result
+}
+fn render_inner(j: &Job, cancel: impl Fn() -> bool, budget: &JobBudget) -> Option<Pic> {
     if cancel() {
         return None;
     }
     if j.kind == IMAGE {
-        return photo(j, &cancel);
+        return photo(j, &cancel, budget);
     }
     let t = j.text.trim();
     if t.is_empty() || t.len() > 8192 {
@@ -251,10 +401,12 @@ pub fn render(j: &Job, cancel: impl Fn() -> bool) -> Option<Pic> {
         if cancel() || parsed.graph.nodes.len() > 500 || parsed.graph.edges.len() > 1000 {
             return None;
         }
+        budget.check(M)?;
         let layout = mm::compute_layout(&parsed.graph, &theme, &config);
         if cancel() {
             return None;
         }
+        budget.check(2 * M)?;
         let svg = mm::render_svg(&layout, &theme, &config);
         if svg.contains("<image") || svg.contains("<script") || svg.contains("<foreignObject") {
             return None;
@@ -290,25 +442,30 @@ pub fn render(j: &Job, cancel: impl Fn() -> bool) -> Option<Pic> {
     if cancel() || svg.len() > 2_000_000 {
         return None;
     }
+    budget.check(svg.len().checked_mul(4)?)?;
     let tree = usvg::Tree::from_str(&svg, &opt).ok()?;
     let sz = tree.size();
     let (w, h, s) = dimensions(sz.width(), sz.height(), scale, j.width)?;
     if cancel() {
         return None;
     }
-    let mut p = tiny_skia::Pixmap::new(w, h)?;
-    resvg::render(
-        &tree,
-        tiny_skia::Transform::from_scale(s, s),
-        &mut p.as_mut(),
-    );
+    if !tree.filters().is_empty() || !tree.masks().is_empty() || !tree.patterns().is_empty() {
+        return None;
+    }
+    let ts = tiny_skia::Transform::from_scale(s, s);
+    let output = rgba_size(w, h)?;
+    let groups = layers(tree.root(), ts, 0)?;
+    budget.check(output.checked_add(groups)?)?;
+    let mut rgba = budget.buffer(output)?;
+    let mut p = tiny_skia::PixmapMut::from_bytes(&mut rgba, w, h)?;
+    resvg::render(&tree, ts, &mut p);
     if cancel() {
         return None;
     }
     Some(Pic {
         w: w as i32,
         h: h as i32,
-        rgba: p.take(),
+        rgba,
     })
 }
 #[cfg(test)]
@@ -362,6 +519,71 @@ mod tests {
             println!("{t} {}x{}", p.w, p.h);
         }
         assert!(render(&job(MATH, r"\unsupported{X}"), || false).is_none())
+    }
+    #[test]
+    fn pixel_limits_and_sampling() {
+        assert_eq!(rgba_size(1024, 768), Some(PIXELS));
+        assert!(rgba_size(1024, 769).is_none());
+        assert!(rgba_size(u32::MAX, u32::MAX).is_none());
+        let budget = JobBudget::start(4096);
+        let raw = [255, 0, 0, 255, 0, 255, 0, 0];
+        let pic = thumbnail(
+            &raw,
+            image::ColorType::Rgba8,
+            (2, 1),
+            (1, 1),
+            &budget,
+            &|| false,
+        )
+        .unwrap();
+        assert_eq!(pic.rgba, [128, 0, 0, 128]);
+        let raw = 65535u16.to_ne_bytes();
+        let pic = thumbnail(
+            &raw,
+            image::ColorType::L16,
+            (1, 1),
+            (1, 1),
+            &budget,
+            &|| false,
+        )
+        .unwrap();
+        assert_eq!(pic.rgba, [255; 4]);
+        assert!(
+            thumbnail(
+                &raw,
+                image::ColorType::L16,
+                (1, 1),
+                (1, 1),
+                &budget,
+                &|| true
+            )
+            .is_none()
+        );
+    }
+    #[test]
+    fn decoders_use_bounded_output() {
+        let dir = tempfile::tempdir().unwrap();
+        for (name, format) in [
+            ("f.png", image::ImageFormat::Png),
+            ("f.jpg", image::ImageFormat::Jpeg),
+            ("f.webp", image::ImageFormat::WebP),
+        ] {
+            image::save_buffer_with_format(
+                dir.path().join(name),
+                &[150; 48 * 36 * 3],
+                48,
+                36,
+                image::ExtendedColorType::Rgb8,
+                format,
+            )
+            .unwrap();
+            let mut j = job(IMAGE, name);
+            j.width = 16;
+            j.root = dir.path().canonicalize().unwrap();
+            let p = render(&j, || false).expect(name);
+            assert_eq!((p.w, p.h, p.rgba.len()), (16, 12, 16 * 12 * 4));
+            assert!(p.rgba.chunks_exact(4).all(|v| v[3] == 255));
+        }
     }
     #[test]
     fn paths() {

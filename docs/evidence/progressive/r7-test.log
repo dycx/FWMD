@@ -1,0 +1,116 @@
+   Compiling fwmd v0.1.0 (.)
+    Finished `release` profile [optimized] target(s) in 5.95s
+   Compiling fwmd v0.1.0 (.)
+    Finished `release` profile [optimized] target(s) in 6.36s
+     Running unittests src/main.rs (target/release/build/fwmd/a07fa0fbb2078073/out/fwmd-a07fa0fbb2078073)
+
+running 36 tests
+test budget::concurrent_admission ... ok
+test budget::job_rejects_before_allocating ... ok
+test checks::bounded ... ok
+test checks::context ... ok
+test checks::snapshot ... media_kind=3 requested=127979
+media_kind=1 requested=124345
+media_kind=1 requested=192197
+media_kind=2 requested=373701
+media_kind=0 requested=12125098
+media_kind=0 requested=1427612
+media_kind=3 requested=127979
+media_kind=1 requested=101408
+media_kind=1 requested=110318
+media_kind=2 requested=355559
+media_kind=0 requested=7992718
+media_kind=0 requested=1447183
+ok
+test checks::spill ... ok
+test checks::utf8_split ... ok
+test index::cancel_or_replace_after_prefix ... ok
+test index::incremental_and_whole_indexes_agree_on_different_page_boundaries ... ok
+test index::prefix ... ok
+test layout::regressions::comment_markers_in_literals ... ok
+test layout::regressions::continuation_is_not_a_new_line ... ok
+test layout::regressions::escaped_table ... ok
+test layout::regressions::giant_emphasis ... ok
+test layout::regressions::link_split_inside_label_and_definition ... ok
+test layout::regressions::list_ordinal_continues ... ok
+test layout::regressions::long_code_span_double_ticks ... ok
+test layout::regressions::paged_reverse_and_eviction ... ok
+test layout::regressions::published_prefix_waits_for_definitions ... ok
+test layout::regressions::split_strong_opener_and_code_run ... ok
+test layout::regressions::upstream ... spec rendered=652 same_visible_text=569
+gfm_table rendered=9 same_visible_text=9
+gfm_tasklist rendered=2 same_visible_text=0
+gfm_strikethrough rendered=3 same_visible_text=3
+footnotes rendered=26 same_visible_text=1
+math rendered=47 same_visible_text=44
+regression rendered=212 same_visible_text=180
+ok
+test layout::regressions::wrapped_link_click_targets ... ok
+test mailbox_coalesces_and_discards_stale_generations ... ok
+test media::tests::decoders_use_bounded_output ... media_kind=3 requested=51099
+media_kind=3 requested=132735
+media_kind=3 requested=25217
+ok
+test media::tests::graphs ... media_kind=0 requested=709578
+flowchart TD 135x193 1.295333ms
+media_kind=0 requested=1200154
+sequenceDiagram 540x263 883.75µs
+media_kind=0 requested=381389
+stateDiagram-v2 116x123 564.292µs
+media_kind=0 requested=505936
+classDiagram 88x290 606.833µs
+media_kind=0 requested=2154557
+pie title Example 467x433 2.372083ms
+media_kind=0 requested=1389514
+gantt 659x109 1.436ms
+media_kind=0 requested=380
+media_kind=0 requested=0
+ok
+test media::tests::paths ... ok
+test media::tests::pixel_limits_and_sampling ... ok
+test media::tests::tex ... media_kind=2 requested=48408
+x^2 22x19
+media_kind=2 requested=49263
+\sqrt{2} 30x28
+media_kind=2 requested=59486
+\frac{a}{b} 13x40
+media_kind=2 requested=138131
+\int_0^1 x dx 86x53
+media_kind=2 requested=117732
+\sum_{i=1}^n i 35x70
+media_kind=2 requested=70400
+\alpha+\pi 54x14
+media_kind=2 requested=5297
+ok
+test more::retained_pixels ... ok
+test paint::tests::invalidate_hit_after_truncation ... ok
+test paint::tests::pinned_eviction_and_rejection ... ok
+test platform::atomic_replace ... ok
+test search::pages ... ok
+test source::reload_and_search_pin_share_quota ... ok
+test stress_tests::image_and_graphs ... media_kind=3 requested=127979
+media_kind=1 requested=101408
+media_kind=1 requested=110318
+media_kind=2 requested=355559
+media_kind=0 requested=7801527
+media_kind=0 requested=1427612
+media_kind=0 requested=558360
+media_kind=0 requested=723535
+media_kind=0 requested=1669016
+media_kind=0 requested=1685862
+media_kind=0 requested=380
+media_kind=1 requested=5297
+pass=[6, 2, 1, 1], fallback=[1, 1, 0, 0]
+ok
+test stress_tests::thresholds ... bytes=15999999 tier=1 blocks=24900 toc=2075 index_capacity=697864 index_time=30.591458ms
+bytes=16000000 tier=1 blocks=24900 toc=2075 index_capacity=697864 index_time=30.20925ms
+bytes=16000001 tier=2 blocks=24900 toc=2075 index_capacity=90360 index_time=23.827708ms
+bytes=32000000 tier=2 blocks=49800 toc=4150 index_capacity=32824 index_time=54.906083ms
+bytes=64000000 tier=2 blocks=99599 toc=8300 index_capacity=48832 index_time=100.158875ms
+bytes=128000000 tier=2 blocks=199197 toc=16600 index_capacity=80840 index_time=191.3415ms
+bytes=255999999 tier=2 blocks=398393 toc=33200 index_capacity=144856 index_time=374.188625ms
+bytes=256000000 tier=2 blocks=398393 toc=33200 index_capacity=144856 index_time=402.772166ms
+bytes=256000001 tier=3 blocks=62501 toc=0 index_capacity=432 index_time=28.791µs
+ok
+
+test result: ok. 36 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.30s

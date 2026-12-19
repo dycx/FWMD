@@ -1,0 +1,36 @@
+case=mixed-256 round=1
+first_ms=182.73 rows=734016 tabs=1
+admission_peak=24173390 denied=0 rust_live=6551305 rust_peak=14436623 SOURCE=0 INDEX=0 PAGED_INDEX=491520 CACHE=1834737 SEARCH=0 QUEUES=1048576 DRAW=1048576 WORK=20971520 PAGES=410888 frame=4096000
+evictions=0 cache_live=1834737
+peak_rss=122273792 bytes
+frames=121 p50_work_us=2352 p95_work_us=2663 p99_work_us=3270 max_us=3834 cache=1834737 total_ms=460
+case=late-256 round=1
+first_ms=183.96 rows=734016 tabs=1
+admission_peak=24173782 denied=0 rust_live=6518073 rust_peak=14492623 SOURCE=0 INDEX=0 PAGED_INDEX=491520 CACHE=1809517 SEARCH=0 QUEUES=1048576 DRAW=1048576 WORK=20971520 PAGES=410888 frame=4096000
+evictions=0 cache_live=1809517
+peak_rss=118030336 bytes
+frames=121 p50_work_us=2349 p95_work_us=2571 p99_work_us=3150 max_us=3945 cache=1809517 total_ms=464
+case=mixed-256 round=2
+first_ms=185.54 rows=734016 tabs=1
+admission_peak=24173390 denied=0 rust_live=6551305 rust_peak=14544829 SOURCE=0 INDEX=0 PAGED_INDEX=491520 CACHE=1834737 SEARCH=0 QUEUES=1048576 DRAW=1048576 WORK=20971520 PAGES=410888 frame=4096000
+evictions=0 cache_live=1834737
+peak_rss=118505472 bytes
+frames=121 p50_work_us=2360 p95_work_us=2623 p99_work_us=3280 max_us=3672 cache=1834737 total_ms=456
+case=late-256 round=2
+first_ms=182.34 rows=734016 tabs=1
+admission_peak=24173782 denied=0 rust_live=6518073 rust_peak=14608846 SOURCE=0 INDEX=0 PAGED_INDEX=491520 CACHE=1809517 SEARCH=0 QUEUES=1048576 DRAW=1048576 WORK=20971520 PAGES=410888 frame=4096000
+evictions=0 cache_live=1809517
+peak_rss=122814464 bytes
+frames=121 p50_work_us=2365 p95_work_us=2581 p99_work_us=3161 max_us=3731 cache=1809517 total_ms=452
+case=mixed-256 round=3
+first_ms=185.48 rows=734016 tabs=1
+admission_peak=24173390 denied=0 rust_live=6551305 rust_peak=14643052 SOURCE=0 INDEX=0 PAGED_INDEX=491520 CACHE=1834737 SEARCH=0 QUEUES=1048576 DRAW=1048576 WORK=20971520 PAGES=410888 frame=4096000
+evictions=0 cache_live=1834737
+peak_rss=121995264 bytes
+frames=121 p50_work_us=2348 p95_work_us=2550 p99_work_us=3287 max_us=3957 cache=1834737 total_ms=447
+case=late-256 round=3
+first_ms=185.79 rows=734016 tabs=1
+admission_peak=24173782 denied=0 rust_live=6518073 rust_peak=14433873 SOURCE=0 INDEX=0 PAGED_INDEX=491520 CACHE=1809517 SEARCH=0 QUEUES=1048576 DRAW=1048576 WORK=20971520 PAGES=410888 frame=4096000
+evictions=0 cache_live=1809517
+peak_rss=122355712 bytes
+frames=121 p50_work_us=2372 p95_work_us=2579 p99_work_us=3171 max_us=4055 cache=1809517 total_ms=467

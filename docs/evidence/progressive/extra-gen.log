@@ -1,0 +1,13 @@
+   Compiling fwmd-corpus v0.1.0 (./tools)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.18s
+     Running unittests src/main.rs (tools/target/debug/build/fwmd-corpus/2a9ba3b11a500c7f/out/fwmd_corpus-2a9ba3b11a500c7f)
+
+running 2 tests
+test same_body_only_definition_offsets_differ ... ok
+test deterministic ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+   Compiling fwmd-corpus v0.1.0 (./tools)
+    Finished `release` profile [optimized] target(s) in 0.23s
+     Running `tools/target/release/fwmd-corpus runs/phase3/extra 0 --progressive`

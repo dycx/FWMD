@@ -1,0 +1,19 @@
+window_us=70745
+adopted_us=70796 loading_frames=0
+read_us=6006 index_us=6586 ready_us=13477 frame_us=2084 partial=false indexed=11841246
+first_ms=82.90 rows=18142 tabs=20
+complete_us=82901 full_index_us=6586 rows=18142
+switch=0 elapsed_ms=82
+switch=20 elapsed_ms=412
+switch=40 elapsed_ms=696
+switch=60 elapsed_ms=978
+switch=80 elapsed_ms=1261
+switch=100 elapsed_ms=1543
+switch=120 elapsed_ms=1826
+switch=140 elapsed_ms=2108
+switch=160 elapsed_ms=2390
+switch=180 elapsed_ms=2670
+admission_peak=37535921 denied=0 rust_live=17025669 rust_peak=24443417 SOURCE=11841374 INDEX=3481600 PAGED_INDEX=0 CACHE=302481 SEARCH=0 QUEUES=1048576 DRAW=1048576 WORK=19922944 PAGES=0 frame=4096000 media_max_requested=47595 media_overruns=0 media_rejected=0
+evictions=0 cache_live=302384
+peak_rss=127254528 bytes
+frames=201 p50_work_us=3035 p95_work_us=3424 p99_work_us=3531 max_us=3678 cache=302384 total_ms=2951

@@ -106,6 +106,45 @@ fn emit(dir: &Path, out: &mut File, name: &str, chunk: &[u8], size: usize) -> io
     w.flush()?;
     writeln!(out, "{name}\t{size}\t{lf}\t{hash:016x}")
 }
+// Same 256 MB mixed body in both cases. Move the only definitions
+// between the first complete unit and EOF to exercise publication gating.
+fn progressive(
+    dir: &Path,
+    manifest: &mut File,
+    text: &str,
+    size: usize,
+    late: bool,
+) -> io::Result<()> {
+    let body = text.strip_suffix(END).unwrap().as_bytes();
+    let name = if late { "late-256.md" } else { "mixed-256.md" };
+    let mut writer = BufWriter::new(File::create_new(dir.join(name))?);
+    let (mut hash, mut lines) = (14695981039346656037u64, 0);
+    let mut append = |chunk: &[u8]| -> io::Result<()> {
+        writer.write_all(chunk)?;
+        hash = digest(hash, chunk);
+        lines += chunk.iter().filter(|&&b| b == 10).count();
+        Ok(())
+    };
+    let payload = size - END.len();
+    for i in 0..payload / body.len() {
+        append(body)?;
+        if !late && i == 0 {
+            append(END.as_bytes())?
+        }
+    }
+    let filler = "\nordinary paragraph\n\n".repeat(1024);
+    let mut tail = payload % body.len();
+    while tail > 0 {
+        let n = tail.min(filler.len());
+        append(&filler.as_bytes()[..n])?;
+        tail -= n;
+    }
+    if late {
+        append(END.as_bytes())?
+    }
+    writer.flush()?;
+    writeln!(manifest, "{name}\t{size}\t{lines}\t{hash:016x}")
+}
 // A deterministic RGB checkerboard, stored DEFLATE block.
 fn png() -> Vec<u8> {
     fn chunk(out: &mut Vec<u8>, kind: &[u8], v: &[u8]) {
@@ -191,6 +230,12 @@ fn main() -> io::Result<()> {
     save("bad.png", b"\x89PNG\r\n\x1a\nmalformed")?;
     save("invalid.md", b"a\xffb")?;
     save("empty.md", b"")?;
+    if a.iter().any(|s| s == "--progressive") {
+        let text = mixed(1);
+        for late in [false, true] {
+            progressive(dir, &mut out, &text, 256_000_000, late)?
+        }
+    }
     if a.iter().any(|s| s == "--large") {
         let block = format!("## Page\n\n{}\n\n", "abcdef\n".repeat(1100));
         for size in [
@@ -216,4 +261,26 @@ fn deterministic() {
     assert!(s.matches("# 第").count() > 3000);
     assert!(s.ends_with(END));
     assert_eq!(digest(14695981039346656037, b"a"), 0xaf63dc4c8601ec8c);
+}
+
+#[test]
+fn same_body_only_definition_offsets_differ() {
+    let dir = std::env::temp_dir().join(format!("fwmd-test-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let mut manifest = File::create_new(dir.join("test.tsv")).unwrap();
+    let body = "text [ref][end]\n\n".to_owned() + END;
+    for late in [true, false] {
+        progressive(&dir, &mut manifest, &body, 2048, late).unwrap();
+    }
+    let early = fs::read_to_string(dir.join("mixed-256.md")).unwrap();
+    let late = fs::read_to_string(dir.join("late-256.md")).unwrap();
+    assert!(early.starts_with(&body));
+    assert_eq!(early.len(), 2048);
+    assert!(late.ends_with(END));
+    assert_eq!(early.replace(END, ""), late.replace(END, ""));
+    drop(manifest);
+    for name in ["mixed-256.md", "late-256.md", "test.tsv"] {
+        fs::remove_file(dir.join(name)).unwrap()
+    }
+    fs::remove_dir(dir).unwrap();
 }

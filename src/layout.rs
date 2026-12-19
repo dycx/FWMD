@@ -220,9 +220,15 @@ impl Flow<'_> {
         mut ordinal: Option<u64>,
     ) {
         let opts = OPTIONS;
+        let preview = doc.partial();
         let refs = &mut doc.refs;
+        let pending = std::cell::Cell::new(false);
         let cb = |b: BrokenLink<'_>| {
-            definition(&doc.src, refs, &b.reference).map(|s| (s.into(), "".into()))
+            let target = definition(&doc.src, refs, &b.reference);
+            if preview && target.is_none() {
+                pending.set(true)
+            }
+            target.map(|s| (s.into(), "".into()))
         };
         let parser = Parser::new_with_broken_link_callback(t, opts, Some(cb));
         let mut link = None;
@@ -230,6 +236,7 @@ impl Flow<'_> {
         let mut list = Vec::new();
         let mut item = false;
         let mut img = false;
+        let mut notes = Vec::new();
         for (e, p) in parser.into_offset_iter() {
             // Tag open and close events refer to the entire container. Keep
             // both even when its opening delimiter belongs to the previous row.
@@ -332,7 +339,12 @@ impl Flow<'_> {
                         self.text(&s, self.color, self.style)
                     }
                 }
-                E::FootnoteReference(s) => self.text(&format!("[{s}]"), 11, 1),
+                E::FootnoteReference(s) => {
+                    if preview {
+                        notes.push(format!("^{s}"))
+                    }
+                    self.text(&format!("[{s}]"), 11, 1)
+                }
                 E::SoftBreak => self.text(" ", self.color, 0),
                 E::HardBreak => self.nl(),
                 E::Code(s) => {
@@ -374,6 +386,14 @@ impl Flow<'_> {
                 E::Rule => self.text("─────────────────", 4, 0),
                 _ => {}
             }
+        }
+        if preview
+            && (pending.get()
+                || notes
+                    .iter()
+                    .any(|n| definition(&doc.src, refs, n).is_none()))
+        {
+            doc.waiting_for_refs = true;
         }
     }
 }
@@ -798,6 +818,57 @@ mod regressions {
                 .iter()
                 .all(|(l, _, r, s)| l < r && *r <= 80 && s == "#ok")
         );
+    }
+    #[test]
+    fn published_prefix_waits_for_definitions() {
+        let _session = crate::budget::reader_session();
+        use std::io::{Seek, SeekFrom};
+        let mut file = tempfile::NamedTempFile::new().unwrap();
+        writeln!(file, "[late][ref] 和 [^note]\n\n# Hello\n\n~~~rust\n/*").unwrap();
+        file.write_all("## inside fence\n".repeat(11000).as_bytes())
+            .unwrap();
+        writeln!(file, "*/\n~~~\n\n{}", "小节\n\n".repeat(9000)).unwrap();
+        file.seek(SeekFrom::Start(17_000_000)).unwrap();
+        writeln!(file, "\n\n[ref]:\n  <file.md>\n\n[^note]: body\n").unwrap();
+        file.flush().unwrap();
+        let mut prefix = None;
+        let mut updates = 0;
+        let mut f = Fonts::new();
+        let mut full = Doc::stream(
+            Source::open(file.path()).unwrap(),
+            || false,
+            true,
+            |mut d| {
+                assert!(d.partial());
+                assert!(d.index_bytes() <= 240 * 1024);
+                updates += 1;
+                if prefix.is_none() {
+                    assert!(d.indexed < 150000);
+                    let _ = row(&mut d, 0, &mut f, 16, 750);
+                    assert!(d.waiting_for_refs);
+                    assert_eq!(d.toc.n, 1);
+                    assert_eq!(d.rows.get(d.total - 1).kind, IN_COMMENT);
+                    prefix = Some(d);
+                } else {
+                    assert!(prefix.as_ref().unwrap().still_waiting(&d))
+                }
+            },
+        )
+        .unwrap();
+        assert!(updates >= 2);
+        let mut prefix = prefix.unwrap();
+        assert!(!full.partial());
+        assert!(!prefix.still_waiting(&full));
+        for i in (0..prefix.total).rev() {
+            let (a, b) = (prefix.rows.get(i), full.rows.get(i));
+            assert_eq!((a.at, a.len, a.kind, a.aux), (b.at, b.len, b.kind, b.aux));
+        }
+        f.cache.reset(false);
+        let r = row(&mut full, 0, &mut f, 16, 750);
+        assert_eq!(r.links[0].3, "file.md");
+        assert!(!full.waiting_for_refs);
+        assert_eq!(full.toc.n, 1);
+        assert!(visible(&r).contains("[note]"));
     }
     #[test]
     fn paged_reverse_and_eviction() {

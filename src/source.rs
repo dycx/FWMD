@@ -121,6 +121,9 @@ impl Source {
         Ok(bytes)
     }
 }
+// Tests vary disk boundaries without changing the logical slice policy.
+#[cfg(test)]
+thread_local! {pub static SCAN_PAGE:std::cell::Cell<usize>=const{std::cell::Cell::new(256000)};}
 // The line scanner never allocates a line-sized String, even for a file with no LF.
 pub fn scan(
     s: &Source,
@@ -130,11 +133,15 @@ pub fn scan(
     let mut offset = 0u64;
     let mut start = 0u64;
     let mut carry = Vec::new();
+    #[cfg(test)]
+    let page_len = SCAN_PAGE.with(|p| p.get()) as u64;
+    #[cfg(not(test))]
+    let page_len = 256000u64;
     while offset < s.stamp.len {
         if cancel() {
             return Err(Error::other("已取消"));
         }
-        let n = (s.stamp.len - offset).min(256000) as usize;
+        let n = (s.stamp.len - offset).min(page_len) as usize;
         let page;
         let raw = if let Some(v) = &s.data {
             &v[offset as usize..offset as usize + n]
@@ -144,6 +151,13 @@ pub fn scan(
         };
         offset += n as u64;
         let mut p = 0;
+        // Avoid validating an entire mixed page and then individual lines
+        // a second time when a multibyte sequence straddles its edge.
+        let text = if s.data.is_none() && raw.is_ascii() {
+            std::str::from_utf8(raw).ok()
+        } else {
+            None
+        };
         while p < raw.len() {
             let limit = (raw.len() - p).min(8192 - carry.len());
             let bytes = &raw[p..p + limit];
@@ -151,6 +165,13 @@ pub fn scan(
             let part = &bytes[..found.map_or(limit, |i| i + 1)];
             p += part.len();
             let whole = carry.is_empty() && found.is_some();
+            if whole && let Some(t) = text {
+                // A complete line inside a validated page starts and ends
+                // at an LF or at a previously validated fragment boundary.
+                feed(start, &t[p - part.len()..p])?;
+                start += part.len() as u64;
+                continue;
+            }
             let piece = if whole {
                 part
             } else {

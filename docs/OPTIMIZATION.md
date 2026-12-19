@@ -1,6 +1,8 @@
-# 阶段 3 优化实测
+# 阶段 3 第一至三轮优化实测
 
-新构建为 [Windows 10/11 x64 单文件](../dist/FWMD.exe)，14,249,472 字节。SHA-256 为 `6963bf09501b2aacbc282f534974c503393708fff0486bcb1d877cb2b72113e8`。与[初版](RESULTS.md)相比增大 418,304 字节。静态 CRT 交叉链接成功，[PE](evidence/tuning/pe.txt) 为 AMD64 GUI，12 个系统导入库，延迟导入目录为空，[资源](evidence/tuning/resources.log)包含图标、许可文本和清单。[最后重建日志](evidence/tuning/final-recheck.log)对应当前 EXE。Windows 文件未签名。
+当前 EXE、增量索引和新测试数据见[首屏优化实测](PROGRESSIVE.md)。本文保留第三轮的测量结果。
+
+第三轮构建为 [Windows 10/11 x64 单文件](https://github.com/dycx/FWMD/blob/8c05d42e86af7f40913ddf55da06132832a17e1d/dist/FWMD.exe)，14,249,472 字节。SHA-256 为 `6963bf09501b2aacbc282f534974c503393708fff0486bcb1d877cb2b72113e8`。与[初版](RESULTS.md)相比增大 418,304 字节。静态 CRT 交叉链接成功，[PE](evidence/tuning/pe.txt) 为 AMD64 GUI，12 个系统导入库，延迟导入目录为空，[资源](evidence/tuning/resources.log)包含图标、许可文本和清单。[最后重建日志](evidence/tuning/final-recheck.log)对应第三轮 EXE。Windows 文件未签名。
 
 **验收状态**　以下为 macOS arm64 开发机实测。尚无 Windows 实机运行、WMI、冷启动、4K、多屏或显示器实际呈现的数据。无法判定 Windows 25 MB、35 MB、20 MB + 4WH、100 ms、300 ms 或 60 fps 通过。未主动修剪工作集。数值单位 MiB 为 1,048,576 字节。
 

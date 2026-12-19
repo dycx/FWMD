@@ -1,6 +1,6 @@
 # FWMD
 
-原生、只读、离线 Markdown 桌面阅读器。Windows 10/11 x64 单文件位于 [dist/FWMD.exe](dist/FWMD.exe)。当前为可运行的工程预览版。Windows 实机性能和完整 CommonMark/GFM 一致性尚未验收。详见[最新优化对照与风险](docs/OPTIMIZATION.md)、[验收契约](docs/ACCEPTANCE.md)和[第一版里程碑记录](docs/RESULTS.md)。
+原生、只读、离线 Markdown 桌面阅读器。Windows 10/11 x64 单文件位于 [dist/FWMD.exe](dist/FWMD.exe)。当前为可运行的工程预览版。Windows 实机性能和完整 CommonMark/GFM 一致性尚未验收。详见[首屏优化与内存实测](docs/PROGRESSIVE.md)、[前三轮优化](docs/OPTIMIZATION.md)、[验收契约](docs/ACCEPTANCE.md)和[第一版里程碑记录](docs/RESULTS.md)。
 
 ![FWMD 浅色主题](docs/light.png)
 
@@ -20,6 +20,8 @@
 | 字号 | Ctrl 或 Cmd + 加号、减号、0、滚轮 |
 | 复制 | 代码右上角复制按钮，Ctrl 或 Cmd + C 复制当前顶部块的原文 |
 | 主题 | 右上角切换自动、深色和浅色 |
+
+16 MB 以上、256 MB 以内的文档从头打开时，先显示已完成的段落，标签栏下方细线显示索引进度。首屏引用尚未解析时会等待相应定义。全文索引完成后可搜索、跳转到文末和复制完整代码块。
 
 切离文档会休眠原文和索引，保留字节锚点、块内像素偏移、局部样本、搜索词和选中序号。重新激活时读取磁盘上的版本。弹出的文件对话框、剪贴板和主题使用系统接口。只读是指不写用户文档。临时结构索引可能占用系统临时目录，关闭会话后由临时文件机制回收。
 
@@ -41,11 +43,14 @@ cargo test --release --locked -- --include-ignored --nocapture
 
 ```sh
 scripts/bench.sh
+scripts/first-screen.sh
 scripts/stress-macos.sh
 scripts/idle-macos.sh
 ```
 
-以上命令实际启动窗口，结束后自动关闭。空闲探针使用 macOS 的 proc_pid_rusage 分阶段输出 resident 和 footprint 字节数。短测与长测会报告受控资源准入峰值、Rust 堆请求峰值、LRU 淘汰次数和帧缓冲字节数。各项统计有重叠，不能直接相加。滚动和页签脚本默认使用 `corpus/`。脚本和自动测量工具仅用于开发，正常阅读不会启动辅助进程。
+首屏对照脚本需要完整的 20 份语料和 `--large` 边界样本。另用 `cargo run --release --manifest-path tools/Cargo.toml -- runs/forward 0 --progressive` 生成两份各 256 MB 的混合语法文档，输出目录需为空。详见[复现说明](docs/PROGRESSIVE.md)。
+
+上述 GUI 脚本实际启动窗口，结束后自动关闭。空闲探针使用 macOS 的 proc_pid_rusage 分阶段输出 resident 和 footprint 字节数。短测与长测会报告受控资源准入峰值、Rust 堆请求峰值、LRU 淘汰次数和帧缓冲字节数。各项统计有重叠，不能直接相加。滚动和页签脚本默认使用 `corpus/`。脚本和自动测量工具仅用于开发，正常阅读不会启动辅助进程。
 
 ## 交叉编译 Windows
 
