@@ -2,7 +2,7 @@
 
 一款用 Rust 编写的 Windows 离线 Markdown 阅读器。双击单文件即可运行，适合浏览项目 README、技术手册和大型日志文档。阅读器只读打开原文，不启动浏览器或本地服务。
 
-**[下载 MoRead.exe](https://github.com/dycx/FWMD/raw/refs/heads/main/dist/MoRead.exe)**　·　[深色预览](docs/dark.png)　·　[渲染与性能实测](docs/RENDERING.md)　·　[构建指南](docs/BUILD.md)
+**[下载 MoRead.exe](https://github.com/dycx/FWMD/releases/latest/download/MoRead.exe)**　·　[深色预览](docs/dark.png)　·　[渲染与性能实测](docs/RENDERING.md)　·　[构建指南](docs/BUILD.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/dark.png">
@@ -13,7 +13,7 @@
 
 ## 开始阅读
 
-1. 下载 [单文件程序](https://github.com/dycx/FWMD/raw/refs/heads/main/dist/MoRead.exe)，无需安装 WebView2 或另装 VC++ 运行库。
+1. 下载 [单文件程序](https://github.com/dycx/FWMD/releases/latest/download/MoRead.exe)，无需安装 WebView2 或另装 VC++ 运行库。
 2. 打开程序，将一个或多个 UTF-8 Markdown 文件拖入窗口，或用 **Ctrl + O** 选择文件。
 3. 在左侧大纲跳转章节。点击右上角主题图标可切换浅色、深色和跟随系统。
 
@@ -26,14 +26,14 @@
 <details>
 <summary>验证下载文件</summary>
 
-当前文件大小为 14,443,520 字节。可用 PowerShell 核对 SHA-256。
+当前文件大小为 14,450,176 字节。可用 PowerShell 核对 SHA-256。
 
 ```powershell
 Get-FileHash .\MoRead.exe -Algorithm SHA256
 ```
 
 ```text
-b0c26051a0a1d648310aa1f2c8c83996b28b71c0264721cb0f4bd7eaeb618406
+769390263654e99b9625b423846978dc0cb94c26a258b3930b38d0f1c20ce91b
 ```
 
 </details>
