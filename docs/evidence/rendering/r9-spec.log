@@ -1,0 +1,12 @@
+suite=commonmark-0.31.2-spec.json examples=652 parser_html=630 glyph_text=518
+suite=cmark-gfm-spec.txt examples=672 parser_html=620 glyph_text=537
+suite=cmark-gfm-extensions.txt examples=30 parser_html=4 glyph_text=21
+suite=cmark-gfm-regression.txt examples=26 parser_html=18 glyph_text=14
+suite=markdown-it-commonmark_extras.txt examples=75 parser_html=60 glyph_text=57
+suite=markdown-it-linkify.txt examples=19 parser_html=6 glyph_text=11
+suite=markdown-it-normalize.txt examples=16 parser_html=3 glyph_text=10
+suite=markdown-it-smartquotes.txt examples=19 parser_html=0 glyph_text=3
+suite=markdown-it-strikethrough.txt examples=15 parser_html=4 glyph_text=8
+suite=markdown-it-tables.txt examples=38 parser_html=8 glyph_text=27
+documents=216 layouts=22010
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 42 filtered out; finished in 0.58s

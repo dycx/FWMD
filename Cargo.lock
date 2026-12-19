@@ -598,29 +598,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "fwmd"
-version = "0.1.0"
-dependencies = [
- "arboard",
- "harfrust",
- "image",
- "latex-rust",
- "libc",
- "lru",
- "memchr",
- "memmap2",
- "mermaid-rs-renderer",
- "notify",
- "pulldown-cmark",
- "resvg",
- "rfd",
- "softbuffer",
- "swash",
- "tempfile",
- "winit",
-]
-
-[[package]]
 name = "gethostname"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1010,6 +987,30 @@ dependencies = [
  "log",
  "wasi",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "moread"
+version = "0.1.0"
+dependencies = [
+ "arboard",
+ "harfrust",
+ "image",
+ "latex-rust",
+ "libc",
+ "lru",
+ "memchr",
+ "memmap2",
+ "mermaid-rs-renderer",
+ "notify",
+ "pulldown-cmark",
+ "resvg",
+ "rfd",
+ "serde_json",
+ "softbuffer",
+ "swash",
+ "tempfile",
+ "winit",
 ]
 
 [[package]]

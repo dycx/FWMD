@@ -352,14 +352,21 @@ impl Doc {
             .unwrap_or_default();
         (
             b.kind as usize,
-            String::from_utf8_lossy(&raw)
-                .lines()
-                .next()
-                .unwrap_or("")
-                .trim_matches('#')
-                .trim()
-                .to_owned(),
+            crate::html::title(&String::from_utf8_lossy(&raw)),
         )
+    }
+    pub fn fragment(&mut self, name: &str) -> Option<usize> {
+        if let Some(off) = crate::structure::anchor_offset(&self.src, &mut self.refs, name) {
+            // Hidden aliases sit in the gap *before* their target, which may
+            // also be the very first row. Do not jump to the preceding row.
+            let i = self.locate(off as u64);
+            let target = i + usize::from(self.rows.get(i).at < off);
+            return (target < self.total).then_some(target);
+        }
+        let slug = name.to_lowercase();
+        (0..self.toc.n)
+            .find(|&k| self.title(k).1.to_lowercase().replace(' ', "-") == slug)
+            .map(|k| self.toc.get(k).aux as usize)
     }
     pub fn code(&mut self, i: usize) -> Option<String> {
         let b = self.rows.get(i);
@@ -459,6 +466,55 @@ fn cancel_or_replace_after_prefix() {
         assert!(result.is_err());
         assert_eq!(crate::budget::PAGED_INDEX.live(), 0);
     }
+}
+
+#[test]
+fn html_anchor_spill_and_partial_snapshots() {
+    let _session = crate::budget::reader_session();
+    let mut file = tempfile::NamedTempFile::new().unwrap();
+    {
+        let mut out = io::BufWriter::new(&mut file);
+        for id in 0..10000 {
+            writeln!(
+                out,
+                "<a id='alias-{id}'></a>\r\n## <code>Title</code> {id}\r"
+            )
+            .unwrap();
+        }
+        // Repeated IDs resolve to the first definition, even after spill.
+        writeln!(out, "<a id='alias-0'></a>\n# Last").unwrap();
+        out.flush().unwrap();
+    }
+    file.as_file().set_len(16_500_000).unwrap();
+    let mut snapshots = 0;
+    let mut d = Doc::stream(
+        Source::open(file.path()).unwrap(),
+        || false,
+        true,
+        |mut prefix| {
+            snapshots += 1;
+            assert_eq!(prefix.fragment("alias-0"), Some(0));
+            let end = prefix.toc.n - 1;
+            if end < 10000 {
+                assert_eq!(prefix.fragment(&format!("alias-{end}")), Some(end));
+            }
+            assert!(prefix.index_bytes() <= 240 * 1024);
+        },
+    )
+    .unwrap();
+    assert!(snapshots >= 2);
+    assert_eq!(d.refs.n, 10001);
+    assert!(d.refs.disk.is_some());
+    for i in (0..10000).rev().step_by(97).chain([0]) {
+        assert_eq!(d.fragment(&format!("alias-{i}")), Some(i));
+        assert_eq!(d.title(i).1, format!("Title {i}"));
+    }
+    println!(
+        "aliases={} snapshots={snapshots} paged_index_bytes={}",
+        d.refs.n,
+        d.index_bytes()
+    );
+    assert!(d.index_bytes() <= 480 * 1024);
 }
 
 #[test]

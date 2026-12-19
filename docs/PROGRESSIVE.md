@@ -1,6 +1,6 @@
 # 首屏优先和增量索引实测
 
-本轮以[上一版 8c05d42](https://github.com/dycx/FWMD/tree/8c05d42e86af7f40913ddf55da06132832a17e1d)为基线。[当前 Windows 10/11 x64 EXE](../dist/FWMD.exe) 为 14,411,264 字节，SHA-256 为 `5713439db5285aa6e7d274c4aedd1978881ad139f4d416ea76911fb39566ac85`。macOS arm64 进行了实际窗口测试。Windows 仅完成静态 CRT 交叉编译、[PE 导入](evidence/progressive/r8-pe.log)和[四项资源](evidence/progressive/r8-resources.log)检查，尚未签名。WMI、实际冷启动、4K 及呈现帧率仍待 Windows 实测。
+本轮以[上一版 8c05d42](https://github.com/dycx/FWMD/tree/8c05d42e86af7f40913ddf55da06132832a17e1d)为基线。[R8 Windows 10/11 x64 EXE](https://github.com/dycx/FWMD/blob/14db590a535540b3b51f2c7549a50e32b0921c02/dist/FWMD.exe) 为 14,411,264 字节，SHA-256 为 `5713439db5285aa6e7d274c4aedd1978881ad139f4d416ea76911fb39566ac85`。macOS arm64 进行了实际窗口测试。Windows 仅完成静态 CRT 交叉编译、[PE 导入](evidence/progressive/r8-pe.log)和[四项资源](evidence/progressive/r8-resources.log)检查，尚未签名。WMI、实际冷启动、4K 及呈现帧率仍待 Windows 实测。
 
 ## 结果
 

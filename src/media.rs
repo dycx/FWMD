@@ -394,20 +394,39 @@ fn render_inner(j: &Job, cancel: impl Fn() -> bool, budget: &JobBudget) -> Optio
         } else {
             mm::Theme::modern()
         };
-        let family = if cfg!(windows) { "Segoe UI" } else { "Arial" };
+        // Resolve CJK glyphs with the available CJK face directly. Repeated
+        // fallback shaping of mixed labels can exhaust the per-job quota.
+        let family = match (cfg!(windows), t.chars().any(crate::html::cjk)) {
+            (true, true) => "Microsoft YaHei",
+            (false, true) => "Hiragino Sans GB",
+            (true, false) => "Segoe UI",
+            (false, false) => "Arial",
+        };
         theme.font_family = family.into();
         let config = mm::LayoutConfig::default();
         let parsed = mm::parse_mermaid_strict(t).ok()?;
+        #[cfg(test)]
+        if j.kind == MERMAID {
+            eprintln!("diag parse={}", budget.used());
+        }
         if cancel() || parsed.graph.nodes.len() > 500 || parsed.graph.edges.len() > 1000 {
             return None;
         }
         budget.check(M)?;
         let layout = mm::compute_layout(&parsed.graph, &theme, &config);
+        #[cfg(test)]
+        if j.kind == MERMAID {
+            eprintln!("diag layout={}", budget.used());
+        }
         if cancel() {
             return None;
         }
         budget.check(2 * M)?;
         let svg = mm::render_svg(&layout, &theme, &config);
+        #[cfg(test)]
+        if j.kind == MERMAID {
+            eprintln!("diag svg={}", budget.used());
+        }
         if svg.contains("<image") || svg.contains("<script") || svg.contains("<foreignObject") {
             return None;
         }
@@ -443,7 +462,15 @@ fn render_inner(j: &Job, cancel: impl Fn() -> bool, budget: &JobBudget) -> Optio
         return None;
     }
     budget.check(svg.len().checked_mul(4)?)?;
+    #[cfg(test)]
+    if j.kind == MERMAID {
+        eprintln!("diag font={}", budget.used());
+    }
     let tree = usvg::Tree::from_str(&svg, &opt).ok()?;
+    #[cfg(test)]
+    if j.kind == MERMAID {
+        eprintln!("diag tree={}", budget.used());
+    }
     let sz = tree.size();
     let (w, h, s) = dimensions(sz.width(), sz.height(), scale, j.width)?;
     if cancel() {
@@ -459,6 +486,10 @@ fn render_inner(j: &Job, cancel: impl Fn() -> bool, budget: &JobBudget) -> Optio
     let mut rgba = budget.buffer(output)?;
     let mut p = tiny_skia::PixmapMut::from_bytes(&mut rgba, w, h)?;
     resvg::render(&tree, ts, &mut p);
+    #[cfg(test)]
+    if j.kind == MERMAID {
+        eprintln!("diag raster={}", budget.used());
+    }
     if cancel() {
         return None;
     }
@@ -479,6 +510,33 @@ mod tests {
             width: 720,
             size: 18,
             dark: false,
+        }
+    }
+    #[test]
+    #[ignore = "set MOREAD_MMD to the local standards corpus"]
+    fn cold_diagram() {
+        let Some(base) = std::env::var_os("MOREAD_MMD") else {
+            return;
+        };
+        let file = PathBuf::from(base)
+            .join("04_i18n_layout_and_realworld/17_kitchen_sink_realworld_mix.md");
+        let source = std::fs::read_to_string(file).unwrap();
+        let code = source
+            .split_once("\x60\x60\x60mermaid")
+            .unwrap()
+            .1
+            .split_once("\x60\x60\x60")
+            .unwrap()
+            .0;
+        for dark in [false, true] {
+            let j = Job {
+                width: 880,
+                size: 14,
+                dark,
+                ..job(MERMAID, code)
+            };
+            let p = render(&j, || false).expect("mixed-label flowchart");
+            assert!(p.rgba.chunks_exact(4).any(|b| b[3] > 0));
         }
     }
     #[test]

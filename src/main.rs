@@ -1,5 +1,6 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 mod budget;
+mod html;
 mod index;
 mod layout;
 mod media;
@@ -8,6 +9,7 @@ mod platform;
 mod search;
 mod source;
 mod structure;
+mod ui;
 use index::Doc;
 use paint::*;
 use softbuffer::{Context, Surface};
@@ -21,6 +23,7 @@ use std::{
     },
     time::Instant,
 };
+use ui::{Action, BAR, FIND, Icon, NAV, STEP, Strip};
 use winit::{
     application::ApplicationHandler,
     dpi::PhysicalSize,
@@ -63,6 +66,7 @@ struct Reader {
     tab_start: usize,
     scroll: i32,
     has_media: bool,
+    hover: Action,
 }
 impl Default for Reader {
     fn default() -> Self {
@@ -79,7 +83,7 @@ impl Default for Reader {
             drag: false,
             status: String::new(),
             toc: true,
-            aside: 206,
+            aside: 246,
             sizing: false,
             toc_y: 0,
             manual: false,
@@ -88,6 +92,7 @@ impl Default for Reader {
             tab_start: 0,
             scroll: 0,
             has_media: false,
+            hover: Action::None,
         }
     }
 }
@@ -128,10 +133,10 @@ impl Reader {
             fonts: &mut self.fonts,
         };
         let col = c.c;
-        let bar = c.u(39);
+        let bar = c.u(BAR);
         let fs = c.u(14);
-        let tab = c.u(186);
-        let limit = ((w - c.u(145)) / tab).max(1) as usize;
+        let strip = Strip::new((w as f64 / d) as i32);
+        let limit = strip.count;
         self.tab_start = self
             .tab_start
             .min(self.active)
@@ -151,73 +156,23 @@ impl Reader {
         if !partial {
             c.rect(0, 0, w, h, col[0]);
         }
-        c.rect(0, 0, w, bar, col[1]);
-        c.rect(0, bar - 1, w, 1, col[4]);
-        for (k, t) in self
-            .tabs
-            .iter()
-            .enumerate()
-            .skip(self.tab_start)
-            .take(limit)
-        {
-            let x = tab * (k - self.tab_start) as i32;
-            if k == self.active {
-                c.rect(x, 0, tab, bar, col[0]);
-                c.rect(x, 0, tab, c.u(2), col[5])
-            }
-            c.text(&t.name, x + c.u(14), c.u(10), fs, col[2], tab - c.u(48), 0);
-            c.text("×", x + tab - c.u(25), c.u(8), c.u(17), col[3], c.u(20), 0);
-            c.rect(x + tab - 1, c.u(9), 1, c.u(21), col[4]);
-        }
-        c.text("查找", w - c.u(134), c.u(10), fs, col[3], c.u(38), 0);
-        c.text("+", w - c.u(88), c.u(4), c.u(23), col[5], c.u(24), 0);
-        c.text(
-            if self.theme == Some(true) {
-                "暗"
-            } else if self.theme == Some(false) {
-                "浅"
-            } else {
-                "自动"
-            },
-            w - c.u(49),
-            c.u(10),
-            fs,
-            col[3],
-            c.u(46),
-            0,
+        strip.paint(
+            &mut c,
+            &self.tabs,
+            self.tab_start,
+            self.active,
+            self.theme,
+            self.hover,
         );
         let Some(doc) = &mut self.doc else {
-            let x = (w / 2 - c.u(160)).max(16);
-            c.text("FWMD", x, h / 3, c.u(36), col[5], w - x, 1);
-            c.text(
-                if self.status.is_empty() {
-                    "打开 Markdown 文档  +"
-                } else {
-                    &self.status
-                },
-                x,
-                h / 3 + c.u(62),
-                c.u(20),
-                col[2],
-                w - x,
-                0,
-            );
-            c.text(
-                "拖入文件，或按 Ctrl / Cmd + O",
-                x,
-                h / 3 + c.u(104),
-                fs,
-                col[3],
-                w - x,
-                0,
-            );
+            c.welcome(h, &self.status);
             return;
         };
         let mut top = bar;
         let active = &self.tabs[self.active];
         if active.find {
-            c.rect(0, top, w, c.u(37), col[1]);
-            c.rect(c.u(15), top + c.u(3), w - c.u(230), c.u(29), col[0]);
+            c.rect(0, top, w, c.u(FIND), col[1]);
+            c.boxed(c.u(15), top + c.u(4), w - c.u(230), c.u(32), c.u(7), col[0]);
             c.text(
                 if active.query.is_empty() {
                     "查找文档…"
@@ -225,7 +180,7 @@ impl Reader {
                     &active.query
                 },
                 c.u(25),
-                top + c.u(7),
+                top + c.u(11),
                 fs,
                 col[2],
                 w - c.u(260),
@@ -235,16 +190,16 @@ impl Reader {
             c.text(
                 &format!("{}/{}", if count > 0 { active.hit + 1 } else { 0 }, count),
                 w - c.u(205),
-                top + c.u(8),
+                top + c.u(11),
                 fs,
                 col[3],
                 c.u(110),
                 0,
             );
-            for (dx, v) in [(95, "‹"), (60, "›"), (28, "×")] {
-                c.text(v, w - c.u(dx), top + c.u(4), c.u(20), col[5], c.u(20), 0);
+            for (dx, v) in [(95, Icon::Up), (58, Icon::Down), (22, Icon::Close)] {
+                c.symbol(w - c.u(dx), top + c.u(20), v, col[3]);
             }
-            top += c.u(37)
+            top += c.u(FIND)
         }
         if doc.src.stamp.tier() == 3 {
             c.rect(0, top, w, c.u(30), col[10]);
@@ -300,44 +255,53 @@ impl Reader {
         if aside > 0 {
             c.rect(0, top, aside, h - top, col[1]);
             c.rect(aside - 1, top, 1, h - top, col[4]);
-            c.text("大纲", c.u(14), top + c.u(9), fs, col[3], aside, 1);
+            c.symbol(c.u(25), top + c.u(24), Icon::Outline, col[3]);
             c.text(
-                "‹",
-                aside - c.u(24),
-                top + c.u(4),
-                c.u(21),
-                col[3],
-                c.u(20),
-                0,
+                "大纲",
+                c.u(43),
+                top + c.u(15),
+                fs,
+                col[2],
+                aside - c.u(90),
+                1,
             );
+            c.symbol(aside - c.u(22), top + c.u(24), Icon::Left, col[3]);
             let current = doc.chapter(self.first);
-            let cap = ((h - top - c.u(36)) / c.u(29)).max(1) as usize;
+            let cap = ((h - top - c.u(NAV)) / c.u(STEP)).max(1) as usize;
             if !self.manual && (current < self.toc_y || current >= self.toc_y + cap) {
                 self.toc_y = current.saturating_sub(cap / 3)
             }
             self.toc_y = self.toc_y.min(doc.toc.n.saturating_sub(cap));
             for k in self.toc_y..doc.toc.n.min(self.toc_y + cap + 1) {
                 let (lvl, name) = doc.title(k);
-                let ty = top + c.u(36 + (k - self.toc_y) as i32 * 29);
-                if k == current {
-                    c.rect(0, ty, aside - 1, c.u(29), col[6]);
-                    c.rect(0, ty, 3, c.u(29), col[5])
+                let ty = top + c.u(NAV + (k - self.toc_y) as i32 * STEP);
+                let selected = k == current;
+                let inset = c.u(23 + 12 * (lvl as i32 - 1));
+                if selected {
+                    c.boxed(c.u(10), ty, aside - c.u(20), c.u(STEP - 1), c.u(7), col[6]);
+                    c.boxed(c.u(11), ty + c.u(8), c.u(3), c.u(15), c.u(1), col[5]);
                 }
-                let inset = c.u(6 + 9 * lvl as i32);
-                c.text(
+                let ink = if selected {
+                    col[5]
+                } else if lvl < 3 {
+                    col[2]
+                } else {
+                    col[3]
+                };
+                c.elide(
                     &name,
                     inset,
-                    ty + c.u(5),
+                    ty + c.u(7),
                     c.u(13),
-                    if k == current { col[5] } else { col[2] },
-                    aside - inset - c.u(5),
-                    0,
+                    ink,
+                    aside - inset - c.u(21),
+                    u8::from(lvl == 1 || selected),
                 );
             }
-        } else {
-            c.text("›", c.u(6), top + c.u(5), c.u(18), col[3], c.u(18), 0);
+        } else if w >= c.u(640) {
+            c.symbol(c.u(14), top + c.u(23), Icon::Right, col[3]);
         }
-        top += c.u(12);
+        top += c.u(16);
         c.top = top;
         if partial {
             // A retained front buffer permits an in-place scroll. Copy scanlines in overlap-safe order.
@@ -399,7 +363,7 @@ impl Reader {
                     }
                     link_bytes += url.len();
                     self.hit
-                        .push((x + a, y + b, x + z, y + b + size * 2, url.clone()))
+                        .push((x + a, y + b, x + z, y + b + size * 5 / 3, url.clone()))
                 }
             }
             y += r.h;
@@ -414,7 +378,14 @@ impl Reader {
         let pos = top
             + ((h - top - sh) as f64 * self.first as f64
                 / doc.total.saturating_sub(1).max(1) as f64) as i32;
-        c.rect(w - c.u(10), pos, c.u(6), sh, col[3]);
+        c.boxed(
+            w - c.u(10),
+            pos,
+            c.u(5),
+            sh,
+            c.u(3),
+            blend(col[0], col[3], 145),
+        );
     }
 }
 type Request = (u64, PathBuf, bool);
@@ -732,7 +703,16 @@ impl App {
     }
     fn drag(&mut self, height: i32) {
         if let Some(d) = &self.r.doc {
-            let pct = ((self.mouse.1 - 58) as f64 / (height - 77).max(1) as f64).clamp(0., 1.);
+            let inset = BAR
+                + 16
+                + if self.r.tabs[self.r.active].find {
+                    FIND
+                } else {
+                    0
+                }
+                + if d.src.stamp.tier() == 3 { 30 } else { 0 };
+            let pct = ((self.mouse.1 - inset - 19) as f64 / (height - inset - 38).max(1) as f64)
+                .clamp(0., 1.);
             if d.partial() {
                 self.pending_seek = Some(pct)
             }
@@ -918,7 +898,7 @@ impl ApplicationHandler<Msg> for App {
         let w = Arc::new(
             l.create_window(
                 Window::default_attributes()
-                    .with_title("FWMD")
+                    .with_title("墨阅 · MoRead")
                     .with_inner_size(PhysicalSize::new(1280, 800))
                     .with_min_inner_size(winit::dpi::LogicalSize::new(420, 300)),
             )
@@ -1057,6 +1037,9 @@ impl ApplicationHandler<Msg> for App {
                 self.mods = m.state();
                 return;
             }
+            WindowEvent::CursorLeft { .. } => {
+                self.r.hover = Action::None;
+            }
             WindowEvent::CursorMoved { position, .. } => {
                 self.mouse = ((position.x / dpi) as i32, (position.y / dpi) as i32);
                 if self.r.sizing {
@@ -1065,7 +1048,28 @@ impl ApplicationHandler<Msg> for App {
                 } else if self.r.drag {
                     self.drag(h)
                 } else {
-                    return;
+                    let (x, y) = self.mouse;
+                    let next = Strip::new(w).hit(x, y, self.r.tab_start, self.r.tabs.len());
+                    let over_nav = self.r.doc.is_some() && w >= 640 && self.r.toc && y >= BAR;
+                    let pointer = if over_nav && (x - self.r.aside).abs() <= 4 {
+                        winit::window::CursorIcon::ColResize
+                    } else if next != Action::None
+                        || over_nav && x < self.r.aside
+                        || self.r.hit.iter().any(|&(a, b, z, e, _)| {
+                            let (px, py) = (position.x as i32, position.y as i32);
+                            px >= a && px < z && py >= b && py < e
+                        })
+                    {
+                        winit::window::CursorIcon::Pointer
+                    } else {
+                        winit::window::CursorIcon::Default
+                    };
+                    win.set_cursor(pointer);
+                    if next == self.r.hover {
+                        return;
+                    }
+                    self.r.hover = next;
+                    self.r.scroll = 0;
                 }
             }
             WindowEvent::MouseInput {
@@ -1081,8 +1085,8 @@ impl ApplicationHandler<Msg> for App {
                 ..
             } => {
                 let (x, mut y) = self.mouse;
-                if self.find_open() && y >= 39 {
-                    if y < 76 {
+                if self.find_open() && y >= BAR {
+                    if y < BAR + FIND {
                         if x > w - 40 {
                             self.dismiss()
                         } else if x > w - 75 {
@@ -1097,45 +1101,47 @@ impl ApplicationHandler<Msg> for App {
                         win.request_redraw();
                         return;
                     }
-                    if x < self.r.aside {
-                        y -= 37
+                    if x < self.r.aside && self.r.toc && w >= 640 {
+                        y -= FIND;
                     }
                 }
-                if y < 39 {
-                    let i = self.r.tab_start + (x / 186) as usize;
-                    if x > w - 56 {
-                        self.r.theme = match self.r.theme {
-                            None => Some(!platform::dark(&win)),
-                            Some(b) if b != platform::dark(&win) => Some(!b),
-                            _ => None,
-                        };
-                        self.r.reset()
-                    } else if x > w - 100 {
-                        self.open(platform::paths())
-                    } else if x > w - 145 {
-                        self.start_search(&win)
-                    } else if i < self.r.tabs.len() {
-                        if button == MouseButton::Middle || x % 186 > 151 {
-                            self.close(i)
-                        } else if i != self.r.active {
-                            self.r.save();
-                            self.activate(i)
+                if y < BAR {
+                    match Strip::new(w).hit(x, y, self.r.tab_start, self.r.tabs.len()) {
+                        Action::Theme => {
+                            self.r.theme = match self.r.theme {
+                                None => Some(!platform::dark(&win)),
+                                Some(b) if b != platform::dark(&win) => Some(!b),
+                                _ => None,
+                            };
+                            self.r.reset();
                         }
+                        Action::Open => self.open(platform::paths()),
+                        Action::Find => self.start_search(&win),
+                        Action::Close(i) => self.close(i),
+                        Action::Tab(i) if button == MouseButton::Middle => self.close(i),
+                        Action::Tab(i) if i != self.r.active => {
+                            self.r.save();
+                            self.activate(i);
+                        }
+                        _ => {}
                     }
                 } else if self.r.toc && w >= 640 && (x - self.r.aside).abs() <= 4 {
                     self.r.sizing = true
                 } else if self.r.toc && w >= 640 && x < self.r.aside && self.r.doc.is_some() {
-                    if y < 75 {
+                    if self.r.doc.as_ref().is_some_and(|d| d.src.stamp.tier() == 3) {
+                        y -= 30;
+                    }
+                    if y < BAR + NAV {
                         self.r.toc = false;
                         self.r.reset()
                     } else if let Some(doc) = &mut self.r.doc {
-                        let n = self.r.toc_y + ((y - 75) / 29) as usize;
+                        let n = self.r.toc_y + ((y - BAR - NAV) / STEP) as usize;
                         if n < doc.toc.n {
                             self.r.first = doc.toc.get(n).aux as usize;
                             self.r.delta = 0;
                         }
                     }
-                } else if x < 24 && y < 78 && !self.r.toc {
+                } else if w >= 640 && x < 24 && y < BAR + NAV && !self.r.toc {
                     self.r.toc = true;
                     self.r.reset()
                 } else if let Some((_, _, _, _, url)) = self.r.hit.iter().find(|(a, b, z, e, _)| {
@@ -1152,14 +1158,10 @@ impl ApplicationHandler<Msg> for App {
                                 platform::copy(&t)
                             }
                         } else if let Some(name) = url.strip_prefix('#') {
-                            for k in 0..doc.toc.n {
-                                if doc.title(k).1.to_lowercase().replace(' ', "-")
-                                    == name.to_lowercase()
-                                {
-                                    self.r.first = doc.toc.get(k).aux as usize;
-                                    self.r.delta = 0;
-                                    break;
-                                }
+                            if let Some(i) = doc.fragment(name) {
+                                self.r.first = i;
+                                self.r.delta = 0;
+                                self.r.manual = false;
                             }
                         } else {
                             platform::copy(url)
@@ -1182,7 +1184,7 @@ impl ApplicationHandler<Msg> for App {
                 } else if self.r.toc
                     && w >= 640
                     && self.mouse.0 < self.r.aside
-                    && self.mouse.1 >= 39
+                    && self.mouse.1 >= BAR
                 {
                     self.r.manual = true;
                     self.r.toc_y = self
@@ -1258,7 +1260,7 @@ impl ApplicationHandler<Msg> for App {
                     return;
                 }
                 sample("drawn");
-                let top = (39. * dpi).round() as u32;
+                let top = (BAR as f64 * dpi).round() as u32;
                 let result = if damage && sz.height > top {
                     b.present_with_damage(&[softbuffer::Rect {
                         x: 0,
@@ -1547,10 +1549,36 @@ mod checks {
         let path = PathBuf::from("corpus/mixed-01.md").canonicalize().unwrap();
         r.doc = Some(Doc::new(Source::open(&path).unwrap(), || false).unwrap());
         r.tabs.push(Tab {
-            name: "FWMD · 阅读样本.md".into(),
+            name: "墨阅 · 阅读样本.md".into(),
             path,
             ..Default::default()
         });
+        snapshot_views(&mut r, "runs/preview.png", "runs/dark.png");
+    }
+    #[test]
+    #[ignore = "extract test_md.zip as documented in README.md"]
+    fn html_snapshot() {
+        let _session = crate::budget::reader_session();
+        let path = PathBuf::from("runs/html/fixture.md");
+        let mut r = Reader::default();
+        r.doc = Some(Doc::new(Source::open(&path).unwrap(), || false).unwrap());
+        r.tabs.push(Tab {
+            name: "README.md".into(),
+            path,
+            ..Default::default()
+        });
+        let doc = r.doc.as_mut().unwrap();
+        let settings = doc.fragment("eslint-plugin-jsdoc-settings-allow-tags-private-or-internal-to-disable-rules-for-that-comment-block").unwrap();
+        for (i, row) in [0, settings].into_iter().enumerate() {
+            r.first = row;
+            snapshot_views(
+                &mut r,
+                &format!("runs/html/light-{i}.png"),
+                &format!("runs/html/dark-{i}.png"),
+            );
+        }
+    }
+    pub(crate) fn snapshot_views(r: &mut Reader, light_path: &str, dark_path: &str) {
         std::fs::create_dir_all("runs").unwrap();
         for dark in [false, true] {
             r.theme = Some(dark);
@@ -1574,11 +1602,7 @@ mod checks {
                 .flat_map(|x| x.to_be_bytes().into_iter().skip(1))
                 .collect();
             image::save_buffer(
-                if dark {
-                    "runs/dark.png"
-                } else {
-                    "runs/preview.png"
-                },
+                if dark { dark_path } else { light_path },
                 &bytes,
                 1280,
                 800,
@@ -1682,16 +1706,26 @@ mod more {
         let mut r = Reader::default();
         r.tabs.push(Tab::default());
         r.doc = Some(Doc::new(Source::open(f.path()).unwrap(), || false).unwrap());
-        let mut buf = vec![0; 840 * 550];
-        r.draw(&mut buf, 840, 550, 1., false);
-        for dy in [20, 20, 53, 80, -20, 118, -72, -30] {
-            r.delta += dy;
-            r.scroll = dy;
-            r.draw(&mut buf, 840, 550, 1., false);
-            let mut other = vec![0; 840 * 550];
-            r.draw(&mut other, 840, 550, 1., false);
-            let n = buf.iter().zip(other.iter()).filter(|(a, b)| a != b).count();
-            assert_eq!(n, 0, "dy={dy}, first={}", r.first);
+        for (w, h, d, theme) in [
+            (840, 550, 1., false),
+            (525, 450, 1.25, true),
+            (1440, 900, 1.5, false),
+            (1680, 1100, 2., true),
+        ] {
+            r.first = 0;
+            r.delta = 0;
+            r.reset();
+            let mut buf = vec![0; (w * h) as usize];
+            r.draw(&mut buf, w, h, d, theme);
+            for dy in [20, 20, 53, 80, -20, 118, -72, -30] {
+                r.delta += dy;
+                r.scroll = dy;
+                r.draw(&mut buf, w, h, d, theme);
+                let mut other = vec![0; (w * h) as usize];
+                r.draw(&mut other, w, h, d, theme);
+                let n = buf.iter().zip(other.iter()).filter(|(a, b)| a != b).count();
+                assert_eq!(n, 0, "scale={d} dy={dy}, first={}", r.first);
+            }
         }
     }
 }

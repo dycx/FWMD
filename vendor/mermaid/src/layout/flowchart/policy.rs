@@ -102,9 +102,18 @@ pub(in crate::layout) fn apply_measured_spacing_heuristics(
 }
 
 pub(in crate::layout) fn is_tiny_graph_layout(graph: &Graph) -> bool {
+    // A short linear pipeline has no alternative branches to negotiate.
+    // Use the same inexpensive routing as a tiny DAG. The degree check
+    // visits at most 16 nodes, and excludes forks, joins and parallel edges.
+    let pipeline = graph.kind == DiagramKind::Flowchart
+        && graph.nodes.len() <= 16
+        && graph.edges.len() + 1 == graph.nodes.len()
+        && graph.nodes.keys().all(|id| {
+            graph.edges.iter().filter(|e| &e.from == id).nth(1).is_none()
+                && graph.edges.iter().filter(|e| &e.to == id).nth(1).is_none()
+        });
     graph.subgraphs.is_empty()
-        && graph.nodes.len() <= 4
-        && graph.edges.len() <= 4
+        && ((graph.nodes.len() <= 4 && graph.edges.len() <= 4) || pipeline)
         && !graph_has_directed_cycle(graph)
 }
 

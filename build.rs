@@ -12,14 +12,14 @@ fn resource(buf: &mut Vec<u8>, kind: u16, id: u16, data: &[u8]) {
     }
 }
 fn main() {
-    println!("cargo:rerun-if-changed=FWMD.manifest");
+    println!("cargo:rerun-if-changed=MoRead.manifest");
     if env::var("CARGO_CFG_TARGET_OS").unwrap() != "windows" {
         return;
     }
     println!("cargo:rerun-if-changed=licenses");
     let mut r = vec![];
     resource(&mut r, 0, 0, &[]);
-    resource(&mut r, 24, 1, include_bytes!("FWMD.manifest"));
+    resource(&mut r, 24, 1, include_bytes!("MoRead.manifest"));
     let notices = concat!(
         include_str!("vendor/mermaid/LICENSE"),
         "\n",
@@ -39,20 +39,15 @@ fn main() {
     for y in (0..32i32).rev() {
         for x in 0..32i32 {
             let cut = (5 - x).max(x - 26).max(0).pow(2) + (5 - y).max(y - 26).max(0).pow(2) > 25;
-            let paper = (6..26).contains(&x) && (7..25).contains(&y);
-            let fold = (x - 16).abs() < 1;
-            let line = (10..=21).contains(&y)
-                && y % 4 == 3
-                && (9..=22).contains(&x)
-                && !((14..19).contains(&x));
+            let stem = (8..=23).contains(&y) && ((6..=8).contains(&x) || (23..=25).contains(&x));
+            let fold = (15..=16).contains(&x) && (16..=24).contains(&y);
+            let diagonal = (7..=24).contains(&x) && (y - 17 + (x - 16).abs()).abs() <= 1;
             let v = if cut {
                 0u32
-            } else if paper && !fold && !line {
-                0xfff4f8ff
-            } else if x > 16 {
-                0xff157783
+            } else if stem || fold || diagonal {
+                0xffffffff
             } else {
-                0xff1c5389
+                0xff08776f
             };
             icon.extend(v.to_le_bytes())
         }
@@ -63,7 +58,7 @@ fn main() {
     group.extend((icon.len() as u32).to_le_bytes());
     group.extend(1u16.to_le_bytes());
     resource(&mut r, 14, 1, &group);
-    let path = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("fwmd.res");
+    let path = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("moread.res");
     fs::write(&path, r).unwrap();
     println!("cargo:rustc-link-arg=/MANIFEST:NO");
     println!("cargo:rustc-link-arg={}", path.display());

@@ -5,7 +5,7 @@ mkdir -p runs
 for name in blank small mixed-01; do
     file=""
     if [ "$name" != blank ]; then file="corpus/$name.md"; fi
-    "${1:-./target/release/fwmd}" --idle-probe $file &
+    "${1:-./target/release/moread}" --idle-probe $file &
     pid=$!
     while kill -0 "$pid" 2>/dev/null; do
         ps -o pid=,etime=,rss= -p "$pid" || break

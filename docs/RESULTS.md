@@ -1,6 +1,6 @@
 # FWMD 工程预览版初版实测报告
 
-本文对应[首次公开提交 507397f](https://github.com/dycx/FWMD/tree/507397f67f88b2bbcc7c601ce442773ec4374533)。当前程序及校验值见[首屏优化实测](PROGRESSIVE.md)。另见[前三轮优化](OPTIMIZATION.md)。
+本文对应[首次公开提交 507397f](https://github.com/dycx/FWMD/tree/507397f67f88b2bbcc7c601ce442773ec4374533)。当前程序及校验值见[墨阅渲染与性能记录](RENDERING.md)。另见[前三轮优化](OPTIMIZATION.md)。
 
 **结论**　阶段 2 的语料与验收契约已落地。M1 至 M4 均有 macOS 编译运行记录，Windows x64 的静态 CRT 交叉链接及导入表检查成功。尚未通过完整 Windows 发布验收，尤其缺少 Windows 10/11 实机的 WMI 数据、冷启动、实际呈现帧率与高 DPI 跨屏结果。本文保留未完成项。
 

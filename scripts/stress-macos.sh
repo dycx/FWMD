@@ -5,7 +5,7 @@ mkdir -p runs
 probe() {
   name=$1
   shift
-  "${FWMD_BIN:-./target/release/fwmd}" --stress "$@" >"runs/$name.log" &
+  "${FWMD_BIN:-./target/release/moread}" --stress "$@" >"runs/$name.log" &
   pid=$!
   while kill -0 "$pid" 2>/dev/null; do
     ps -o pid=,rss=,etime= -p "$pid" || break

@@ -1,4 +1,4 @@
-# FWMD 验收契约 v1
+# 墨阅（MoRead）验收契约 v1
 
 适用 Windows 10/11 x64 的 Release 单 EXE。macOS arm64 执行相同语料的开发测试，单独记录 RSS、峰值 RSS、首帧和耗时，不能换算成 Windows 通过。所有 MB、KB 阈值分别为 10^6、10^3 字节。MiB、KiB 按二进制。未测、缺样或只有估算一律标记待验证。任一必测项失败都不得声明整体验收通过。
 

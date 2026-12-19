@@ -3,7 +3,7 @@
 param(
     [Parameter(Mandatory)][int]$ReaderPid,
     [ValidateRange(30,86400)][int]$Seconds = 60,
-    [string]$OutFile = "FWMD-$ReaderPid-$(Get-Date -Format yyyyMMdd-HHmmss).csv",
+    [string]$OutFile = "MoRead-$ReaderPid-$(Get-Date -Format yyyyMMdd-HHmmss).csv",
     [switch]$SmallDocument
 )
 $ErrorActionPreference = 'Stop'
@@ -11,7 +11,7 @@ if (Test-Path -LiteralPath $OutFile) { throw 'Output already exists' }
 Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
-public static class FWMDMetrics {
+public static class MoReadMetrics {
     [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left,Top,Right,Bottom; }
     [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out Rect rect);
     [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
@@ -20,7 +20,7 @@ public static class FWMDMetrics {
 }
 '@
 $start = (Get-Process -Id $ReaderPid).StartTime
-$old = [FWMDMetrics]::SetThreadDpiAwarenessContext([IntPtr]::new(-4))
+$old = [MoReadMetrics]::SetThreadDpiAwarenessContext([IntPtr]::new(-4))
 if ($old -eq [IntPtr]::Zero) { throw 'Could not enable physical-pixel sampling' }
 try {
     $clock = [Diagnostics.Stopwatch]::StartNew()
@@ -28,8 +28,8 @@ try {
         $proc = Get-Process -Id $ReaderPid
         if ($proc.StartTime -ne $start) { throw 'PID reused' }
         $hwnd = $proc.MainWindowHandle
-        $r = New-Object FWMDMetrics+Rect
-        if (![FWMDMetrics]::GetClientRect($hwnd,[ref]$r) -or [FWMDMetrics]::IsIconic($hwnd) -or ![FWMDMetrics]::IsWindowVisible($hwnd)) { throw 'Invalid window state' }
+        $r = New-Object MoReadMetrics+Rect
+        if (![MoReadMetrics]::GetClientRect($hwnd,[ref]$r) -or [MoReadMetrics]::IsIconic($hwnd) -or ![MoReadMetrics]::IsWindowVisible($hwnd)) { throw 'Invalid window state' }
         $s = @(Get-CimInstance -ClassName Win32_PerfFormattedData_PerfProc_Process -Filter "IDProcess=$ReaderPid")
         if ($s.Count -ne 1 -or $null -eq $s[0].WorkingSetPrivate -or $null -eq $s[0].PrivateBytes) { throw 'WMI data incomplete' }
         $s=$s[0]
@@ -55,5 +55,5 @@ try {
     if ($SmallDocument -and ($rows | Select-Object -Last 10 | Where-Object InBudget -eq 'False')) {
         throw 'Small document failed the last 10 idle samples'
     }
-} finally { [void][FWMDMetrics]::SetThreadDpiAwarenessContext($old) }
+} finally { [void][MoReadMetrics]::SetThreadDpiAwarenessContext($old) }
 

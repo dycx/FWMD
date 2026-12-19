@@ -1,85 +1,77 @@
-# FWMD
+# 墨阅 · MoRead
 
-原生、只读、离线 Markdown 桌面阅读器。Windows 10/11 x64 单文件位于 [dist/FWMD.exe](dist/FWMD.exe)。当前为可运行的工程预览版。Windows 实机性能和完整 CommonMark/GFM 一致性尚未验收。详见[首屏优化与内存实测](docs/PROGRESSIVE.md)、[前三轮优化](docs/OPTIMIZATION.md)、[验收契约](docs/ACCEPTANCE.md)和[第一版里程碑记录](docs/RESULTS.md)。
+一款用 Rust 编写的 Windows 离线 Markdown 阅读器。双击单文件即可运行，适合浏览项目 README、技术手册和大型日志文档。阅读器只读打开原文，不启动浏览器或本地服务。
 
-![FWMD 浅色主题](docs/light.png)
+**[下载 MoRead.exe](https://github.com/dycx/FWMD/raw/refs/heads/main/dist/MoRead.exe)**　·　[深色预览](docs/dark.png)　·　[渲染与性能实测](docs/RENDERING.md)　·　[构建指南](docs/BUILD.md)
 
-[查看深色主题](docs/dark.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/dark.png">
+  <img alt="墨阅阅读窗口，左侧是文档大纲，右侧展示引用、任务列表、公式与代码" src="docs/light.png" width="100%">
+</picture>
 
-## 使用
+*预览版 0.1.0 · Windows 10 / 11 x64 · 静态 CRT · 未签名。截图来自 macOS 开发环境，Windows 字体和窗口外观可能不同。*
 
-将一个或多个 UTF-8 Markdown 文件拖到窗口，或运行 `FWMD.exe first.md second.md`。同一规范化路径会聚焦已有页签。系统字体按需使用，中文阅读需系统有相应的中文字体。阅读器不连接网络，不自动打开外链。点击外部链接复制地址，点击文内标题链接跳转。原始 HTML 以文字呈现。
+## 开始阅读
 
-| 操作 | Windows / macOS |
-|---|---|
-| 打开文件、关闭页签 | Ctrl 或 Cmd + O / W，关闭也可用中键 |
-| 切换页签 | Ctrl + Tab，按 Shift 逆向切换 |
-| 查找 | Ctrl 或 Cmd + F，输入区分大小写的原文，支持粘贴、退格及全选替换 |
-| 前后跳转 | Enter 或 F3，按 Shift 反向，Esc 收起 |
-| 大纲 | Ctrl 或 Cmd + B，点击标题定位，拖动分隔线调宽度 |
-| 字号 | Ctrl 或 Cmd + 加号、减号、0、滚轮 |
-| 复制 | 代码右上角复制按钮，Ctrl 或 Cmd + C 复制当前顶部块的原文 |
-| 主题 | 右上角切换自动、深色和浅色 |
+1. 下载 [单文件程序](https://github.com/dycx/FWMD/raw/refs/heads/main/dist/MoRead.exe)，无需安装 WebView2 或另装 VC++ 运行库。
+2. 打开程序，将一个或多个 UTF-8 Markdown 文件拖入窗口，或用 **Ctrl + O** 选择文件。
+3. 在左侧大纲跳转章节。点击右上角主题图标可切换浅色、深色和跟随系统。
 
-16 MB 以上、256 MB 以内的文档从头打开时，先显示已完成的段落，标签栏下方细线显示索引进度。首屏引用尚未解析时会等待相应定义。全文索引完成后可搜索、跳转到文末和复制完整代码块。
-
-切离文档会休眠原文和索引，保留字节锚点、块内像素偏移、局部样本、搜索词和选中序号。重新激活时读取磁盘上的版本。弹出的文件对话框、剪贴板和主题使用系统接口。只读是指不写用户文档。临时结构索引可能占用系统临时目录，关闭会话后由临时文件机制回收。
-
-## macOS 开发与测试
-
-从仓库根目录执行。需要 Xcode 命令行工具和 Rust stable。本次构建使用工作区私有工具链，未修改用户的 shell 初始化文件。已有标准 rustup 安装时，环境脚本也可直接使用。
-
-```sh
-. scripts/env.sh
-cargo build --release --locked
-cargo test --release --locked
-cargo test --manifest-path tools/Cargo.toml --locked
-cargo run --manifest-path tools/Cargo.toml --locked --release -- corpus 20 --large
-cargo test --release --locked -- --include-ignored --nocapture
-./target/release/fwmd corpus/mixed-01.md corpus/small.md
-```
-
-项目工作区已生成 `corpus/`。生成器拒绝覆盖非空目录。复用现有语料时跳过生成步骤，另存一份时更换输出路径。默认生成 5 份十万行文件，加 `--large` 还会生成九个大小边界文件，至少准备 1.5 GB 可用磁盘。生成器仅使用 Rust 标准库，含确定性 PNG、FNV-1a 清单和异常路径样例。完整测试读取本地 Cargo 缓存中锁定的 pulldown-cmark 测试语料。
-
-```sh
-scripts/bench.sh
-scripts/first-screen.sh
-scripts/stress-macos.sh
-scripts/idle-macos.sh
-```
-
-首屏对照脚本需要完整的 20 份语料和 `--large` 边界样本。另用 `cargo run --release --manifest-path tools/Cargo.toml -- runs/forward 0 --progressive` 生成两份各 256 MB 的混合语法文档，输出目录需为空。详见[复现说明](docs/PROGRESSIVE.md)。
-
-上述 GUI 脚本实际启动窗口，结束后自动关闭。空闲探针使用 macOS 的 proc_pid_rusage 分阶段输出 resident 和 footprint 字节数。短测与长测会报告受控资源准入峰值、Rust 堆请求峰值、LRU 淘汰次数和帧缓冲字节数。各项统计有重叠，不能直接相加。滚动和页签脚本默认使用 `corpus/`。脚本和自动测量工具仅用于开发，正常阅读不会启动辅助进程。
-
-## 交叉编译 Windows
-
-首次准备工具链和 SDK 需要开发机联网。使用 cargo-xwin 前请确认 Microsoft SDK 的适用许可。
-
-```sh
-. scripts/env.sh
-rustup target add x86_64-pc-windows-msvc
-rustup component add llvm-tools
-cargo install --locked cargo-xwin --version 0.25.0
-cargo xwin cache xwin --xwin-arch x86_64
-cargo fetch --locked --target x86_64-pc-windows-msvc
-scripts/windows.sh --offline
-```
-
-脚本配置静态 CRT、验证 x64 GUI PE 和导入表，输出单个 EXE 和 SHA-256。编译器自带的 rust-lld 与 LLVM 工具可在此工程使用。build.rs 生成原生图标、PerMonitorV2 清单、长路径声明和许可文本资源。Windows 端无构建依赖。软件未签名。
-
-在 Windows 上启动程序并保持窗口可见。独立 PowerShell 采样器按 PID 读取 WMI，使用当前物理客户区尺寸。下面的 1234 是示例进程号。大文档测试移除 `-SmallDocument` 参数。采样器不修剪工作集。
+也可以从 PowerShell 打开多份文档。
 
 ```powershell
-.\scripts\measure.ps1 -ReaderPid 1234 -Seconds 60 -SmallDocument -OutFile small.csv
+.\MoRead.exe .\README.md ".\docs\Getting Started.md"
 ```
 
-## 实现位置与边界
+<details>
+<summary>验证下载文件</summary>
 
-- `src/source.rs` 分档读取。≤16 MB 单份不可变 Arc，≤256 MB 短句柄分页，更大文件呈现分页纯文本。用户 Markdown 不做文件映射。平台层只映射受信任的系统字体。
-- `src/structure.rs`、`src/index.rs` 用 16 字节结构记录、会话临时文件、引用分桶、约 32 KiB 的粗粒度分组和 Fenwick 树定位。小文档可直接使用完整解析器的顶层区间，长文档使用流式结构状态和视口解析。
-- `src/layout.rs`、`src/paint.rs` 负责排版与绘制。整形使用 HarfRust，中文以系统 CJK 字体和 Swash 字形掩码绘制。纯色、文字直接写入 softbuffer。前帧可用时对文本滚动执行原地拷贝与局部补绘，缓冲失效或带复杂媒体时重绘视口。
-- `src/media.rs` 用一个按需线程串行处理 Mermaid、LaTeX、PNG、JPEG 和 WebP。只允许文档目录下的普通相对图片，拒绝链接、设备路径和 URL。SVG 禁止外部引用。图库使用内存 SVG 与 resvg/tiny-skia。
-- `src/search.rs` 在后台按 UTF-8 原文精确查找，计算全部命中数，最多保存 32,768 个偏移。跨结果窗口时后台重扫。搜索可命中未在阅读视图中显示的源语法。
-- `src/platform.rs` 处理字体、主题、系统窗口接口、文件身份和通知。notify 监听目录并防抖，原生流不可用时仅轮询打开文件的元数据。
-- `vendor/mermaid` 基于 MIT 授权的 mermaid-rs-renderer 0.3.1，替换字体度量，禁用 CLI 和内置 PNG 路径。说明见 [FWMD.md](vendor/mermaid/FWMD.md)。数学字体和依赖许可见 [licenses](licenses/)。修改 Windows 依赖后可运行 `scripts/notices.sh` 更新汇总。
+当前文件大小为 14,443,520 字节。可用 PowerShell 核对 SHA-256。
+
+```powershell
+Get-FileHash .\MoRead.exe -Algorithm SHA256
+```
+
+```text
+b0c26051a0a1d648310aa1f2c8c83996b28b71c0264721cb0f4bd7eaeb618406
+```
+
+</details>
+
+## 功能与边界
+
+- **阅读与定位**　多页签保留各自的阅读位置和搜索状态。支持大纲、标题锚点、原文查找、字号缩放和文件变更重载。
+- **Markdown 排版**　支持多级标题、引用、列表、表格、任务、脚注、代码高亮与复制。支持常见 Mermaid 图表、行内和块级数学公式。复杂或超预算内容会回退到源码。
+- **离线与只读**　只加载文档目录内受支持的相对路径图片。远程徽章使用替代文字。点击外链仅复制地址，点击文内链接跳转。支持部分 HTML 标签的安全排版，不执行脚本或样式。
+- **大文档**　按视口排版，页签共用受限缓存。会话索引可能写入系统临时目录，不改写用户文档。
+
+| 文件大小 | 打开方式 |
+|---|---|
+| ≤ 16 MB | 一次读入单份原文，随即关闭文件句柄 |
+| > 16 MB 且 ≤ 256 MB | 按页读取，优先显示首屏，后台继续建立索引 |
+| > 256 MB | 自动转为带提示的分页纯文本预览 |
+
+MB 按 1,000,000 字节计算。首屏依赖文末引用时，程序会等待定义到达。查找针对原文，可能命中阅读视图里隐藏的标签。
+
+## 快捷键
+
+| 操作 | Windows |
+|---|---|
+| 打开 / 关闭页签 | Ctrl + O / Ctrl + W |
+| 切换到下一个 / 上一个页签 | Ctrl + Tab / Ctrl + Shift + Tab |
+| 展开或收起大纲 | Ctrl + B |
+| 打开 / 退出查找 | Ctrl + F / Esc |
+| 下一处 / 上一处匹配 | Enter 或 F3 / 加按 Shift |
+| 放大 / 缩小 / 重置 | Ctrl + 加号 / 减号 / 0 |
+| 跳到文首 / 文末 | Home / End |
+| 复制顶部内容块的原文 | Ctrl + C |
+
+## 验证与反馈
+
+当前仍为工程预览版。完整 CommonMark / GFM 一致性、Windows 实机内存、冷启动和高 DPI 流畅度仍在验证。已知限制包括复杂嵌套、HTML 合并单元格、双向文字与部分图表。详见[本轮测试与已知差异](docs/RENDERING.md)、[验收契约](docs/ACCEPTANCE.md)和[开发指南](docs/BUILD.md)。
+
+遇到排版问题时，欢迎[提交 Issue](https://github.com/dycx/FWMD/issues/new)，附上最小复现文档、预期效果、截图、Windows 版本及显示缩放比例。公开提交前请移除敏感内容。
+
+## 第三方许可
+
+依赖许可文本位于 [licenses](licenses/)，Mermaid 渲染库的来源和修改记录见[说明](vendor/mermaid/FWMD.md)。项目原名 FWMD，仓库地址保持不变。

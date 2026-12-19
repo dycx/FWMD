@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 . scripts/env.sh
 export LC_ALL=C
 root="${CARGO_HOME:-$HOME/.cargo}/registry/src"
-cargo tree --offline --target x86_64-pc-windows-msvc --prefix none --locked --format '{p}' | awk '$1!="fwmd" && $1!="mermaid-rs-renderer" {sub(/^v/,"",$2);print $1 "-" $2}' | sort -u |
+cargo tree --offline --target x86_64-pc-windows-msvc --prefix none --locked --format '{p}' | awk '$1!="moread" && $1!="mermaid-rs-renderer" {sub(/^v/,"",$2);print $1 "-" $2}' | sort -u |
 while read -r package; do
   for dir in "$root"/*/"$package"; do
     [ -d "$dir" ] || continue

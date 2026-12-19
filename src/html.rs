@@ -1,0 +1,179 @@
+//! A small, inert subset of Markdown's HTML. No DOM, URL handling or script execution.
+use pulldown_cmark::{Event, Parser};
+
+/// Only an empty anchor on its own line can be removed from the block stream.
+/// Keep the returned slice borrowed so the index can store its source range.
+pub fn anchor(line: &str) -> Option<&str> {
+    let s = line.trim_start_matches(' ');
+    if line.len() - s.len() > 3
+        || !s.get(..2)?.eq_ignore_ascii_case("<a")
+        || !s[2..].starts_with([' ', '\t'])
+    {
+        return None;
+    }
+    let (key, rest) = s[2..].split_once('=')?;
+    let key = key.trim();
+    if !key.eq_ignore_ascii_case("name") && !key.eq_ignore_ascii_case("id") {
+        return None;
+    }
+    let rest = rest.trim_start();
+    let quote = rest.chars().next()?;
+    if !matches!(quote, '"' | '\'') {
+        return None;
+    }
+    let (id, tail) = rest[1..].split_once(quote)?;
+    let close = tail.trim_start().strip_prefix('>')?.trim();
+    (!id.is_empty()
+        && !id.contains(['<', '>'])
+        && !id.chars().any(char::is_whitespace)
+        && close.eq_ignore_ascii_case("</a>"))
+    .then_some(id)
+}
+
+#[derive(Clone, Copy)]
+pub enum Inline {
+    Code,
+    EndCode,
+    Break,
+}
+
+/// Call only for InlineHtml events. Escaped tags, Markdown code spans and
+/// code blocks never pass through this function.
+pub fn inline(tag: &str) -> Option<Inline> {
+    let name = tag.strip_prefix('<')?.strip_suffix('>')?.trim_end();
+    if name.eq_ignore_ascii_case("code") || name.eq_ignore_ascii_case("kbd") {
+        Some(Inline::Code)
+    } else if name.eq_ignore_ascii_case("/code") || name.eq_ignore_ascii_case("/kbd") {
+        Some(Inline::EndCode)
+    } else if name
+        .strip_suffix('/')
+        .unwrap_or(name)
+        .trim_end()
+        .eq_ignore_ascii_case("br")
+    {
+        Some(Inline::Break)
+    } else {
+        None
+    }
+}
+
+// Split an inert HTML fragment without interpreting the attribute values.
+// The only attribute the view consumes is a quoted image label.
+pub fn tag(input: &str) -> Option<(&str, &str, &str)> {
+    let input = input.strip_prefix('<')?;
+    let mut quoted = None;
+    for (i, ch) in input.char_indices() {
+        if let Some(q) = quoted {
+            if ch == q {
+                quoted = None;
+            }
+        } else if matches!(ch, '"' | '\'') {
+            quoted = Some(ch);
+        } else if ch == '>' {
+            let tag = input[..i].trim_end_matches('/');
+            let split = tag.find(char::is_whitespace).unwrap_or(tag.len());
+            return Some((&tag[..split], &tag[split..], &input[i + 1..]));
+        }
+    }
+    None
+}
+pub fn alt(mut attributes: &str) -> Option<&str> {
+    loop {
+        let (key, rest) = attributes.trim_start().split_once('=')?;
+        let rest = rest.trim_start();
+        let quote = rest.chars().next()?;
+        if !matches!(quote, '"' | '\'') {
+            return None;
+        }
+        let (val, tail) = rest[1..].split_once(quote)?;
+        if key.trim_end().eq_ignore_ascii_case("alt") {
+            return Some(val);
+        }
+        attributes = tail;
+    }
+}
+
+pub fn cjk(c: char) -> bool {
+    matches!(c as u32,0x3040..=0x30ff|0x3400..=0x9fff|0xac00..=0xd7af|0xf900..=0xfaff)
+}
+
+// Only recover simple failed emphasis around punctuation beside CJK.
+// Called on a literal asterisk event, never on a code or HTML event.
+pub fn emphasis(t: &str, at: usize) -> Option<(std::ops::Range<usize>, usize)> {
+    let left = t[..at].chars().next_back();
+    if matches!(left, Some('*' | '\\')) {
+        return None;
+    }
+    let tail = &t[at..];
+    if !tail.starts_with('*') {
+        return None;
+    }
+    let n = if tail.starts_with("**") { 2 } else { 1 };
+    let start = at + n;
+    let i = t[start..].find('*')?;
+    let end = start + i;
+    let after = t.get(end + n..)?;
+    if i == 0 || !t[end..].starts_with(&tail[..n]) || after.starts_with('*') {
+        return None;
+    }
+    let text = &t[start..end];
+    if text.contains([
+        '\n', '\r', '\x60', '\\', '&', '[', ']', '<', '>', '$', '~', '_',
+    ]) {
+        return None;
+    }
+    let first = text.chars().next()?;
+    let last = text.chars().next_back()?;
+    let punct = |c: char| !c.is_alphanumeric() && !c.is_whitespace();
+    if first.is_whitespace()
+        || last.is_whitespace()
+        || !(left.is_some_and(cjk) && punct(first)
+            || after.chars().next().is_some_and(cjk) && punct(last))
+    {
+        return None;
+    }
+    Some((start..end, n))
+}
+
+/// Use the same entity decoding and tag rules for the bounded outline label.
+/// Ordinary headings need no parser on the window's repaint path.
+pub fn title(raw: &str) -> String {
+    let line = raw.lines().next().unwrap_or("");
+    if !line.contains(['<', '&', '\x60', '[', '*', '_', '~', '\\']) {
+        return line.trim_matches('#').trim().to_owned();
+    }
+    let mut out = String::with_capacity(line.len());
+    let mut consumed = 0;
+    for (event, p) in Parser::new_ext(line, crate::layout::OPTIONS).into_offset_iter() {
+        if p.end <= consumed {
+            continue;
+        }
+        if let Event::Text(ref s) = event
+            && s.as_ref() == "*"
+            && let Some((r, n)) = emphasis(line, p.start)
+        {
+            consumed = r.end + n;
+            out.push_str(&line[r]);
+            continue;
+        }
+        match event {
+            Event::InlineHtml(s) => match inline(&s) {
+                Some(Inline::Break) => out.push(' '),
+                Some(_) => {}
+                None => out.push_str(&s),
+            },
+            Event::Text(s)
+            | Event::Code(s)
+            | Event::Html(s)
+            | Event::InlineMath(s)
+            | Event::DisplayMath(s) => out.push_str(&s),
+            Event::FootnoteReference(s) => {
+                out.push('[');
+                out.push_str(&s);
+                out.push(']');
+            }
+            _ => {}
+        }
+    }
+    out
+}

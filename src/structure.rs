@@ -5,6 +5,57 @@ use crate::{
 use std::io;
 pub const SLICE: u16 = 17;
 pub const ORDERED: u16 = 18;
+const ANCHOR: u16 = 19;
+pub const RULE: u16 = 20;
+pub const INDENTED: u16 = 21;
+
+// Recognize only a closed, key-bearing front matter header within a single
+// bounded prefix. An ordinary opening thematic break remains a rule.
+fn prologue(src: &Source) -> io::Result<usize> {
+    let n = src.stamp.len.min(8192) as usize;
+    let page;
+    let bytes = if let Some(data) = &src.data {
+        &data[..n]
+    } else {
+        page = src.read(0, n)?;
+        &page[..]
+    };
+    let bom = if bytes.starts_with(&[0xef, 0xbb, 0xbf]) {
+        3
+    } else {
+        0
+    };
+    let mut lines = bytes[bom..].split_inclusive(|b| *b == 10);
+    let Some(first) = lines.next() else {
+        return Ok(bom);
+    };
+    if first != b"---\n" && first != b"---\r\n" {
+        return Ok(bom);
+    }
+    let mut at = bom + first.len();
+    let mut key = false;
+    for line in lines {
+        at += line.len();
+        if line.trim_ascii_end() == b"---" {
+            if key && (line.ends_with(b"\n") || at as u64 == src.stamp.len) {
+                return Ok(at);
+            }
+            break;
+        }
+        if !key && !line.trim_ascii().is_empty() {
+            key = line.iter().position(|&c| c == b':').is_some_and(|i| {
+                i > 0
+                    && line[..i]
+                        .iter()
+                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
+            });
+            if !key {
+                break;
+            }
+        }
+    }
+    Ok(bom)
+}
 
 // Shared by the scanner and highlighter. Delimiters in strings or single-line
 // comments cannot start a multiline comment on the next virtual row.
@@ -112,6 +163,21 @@ fn hash(s: &str) -> u32 {
         .fold(2166136261, |h, x| (h ^ x as u32).wrapping_mul(16777619))
 }
 impl Structure {
+    // Share the bounded reference table and its session spill file. Only
+    // store the ID's byte range, never a copy of the name or the document.
+    fn anchor(&mut self, at: u32, line: &str) -> io::Result<bool> {
+        let Some(id) = crate::html::anchor(line) else {
+            return Ok(false);
+        };
+        self.refs.reference(Block {
+            at: at + (id.as_ptr() as usize - line.as_ptr() as usize) as u32,
+            len: id.len() as u32,
+            aux: hash(id),
+            kind: ANCHOR,
+            ..Default::default()
+        })?;
+        Ok(true)
+    }
     fn push(&mut self, b: Block) -> io::Result<()> {
         if b.len == 0 {
             return Ok(());
@@ -132,7 +198,7 @@ impl Structure {
     }
     // Small bounded inputs can use the parser's native top-level intervals, including
     // multi-line definitions and loose lists. Large blocks go through the streaming path.
-    fn exact(&mut self, text: &str) -> io::Result<bool> {
+    fn exact(&mut self, text: &str, base: u32) -> io::Result<bool> {
         use pulldown_cmark::{CodeBlockKind, Event, Parser, Tag};
         let parser = Parser::new_ext(text, crate::layout::OPTIONS);
         for (label, def) in parser.reference_definitions().iter() {
@@ -140,7 +206,7 @@ impl Structure {
                 return Ok(false);
             }
             self.refs.reference(Block {
-                at: def.span.start as u32,
+                at: base + def.span.start as u32,
                 len: def.span.len() as u32,
                 aux: hash(label),
                 ..Default::default()
@@ -164,13 +230,27 @@ impl Structure {
                 return Ok(false);
             }
             let mut b = Block {
-                at: range.start as u32,
+                at: base + range.start as u32,
                 len: range.len() as u32,
                 lines: raw.lines().count() as u16,
                 ..Default::default()
             };
             match event {
+                Event::Rule => b.kind = RULE,
+                Event::Start(Tag::CodeBlock(CodeBlockKind::Indented)) => b.kind = INDENTED,
                 Event::Start(Tag::Heading { level, .. }) => b.kind = level as u16,
+                Event::Start(Tag::Paragraph) if raw.starts_with('<') => {
+                    // Adjacent aliases are one paragraph in CommonMark. Keep
+                    // any text following its leading anchor-only lines.
+                    for line in raw.split_inclusive('\n') {
+                        if !self.anchor(b.at, line)? {
+                            break;
+                        }
+                        b.at += line.len() as u32;
+                        b.len -= line.len() as u32;
+                        b.lines -= 1;
+                    }
+                }
                 Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(_))) => {
                     let marker = raw.trim_start().as_bytes().first().copied().unwrap_or(0);
                     let n = raw
@@ -180,6 +260,7 @@ impl Structure {
                         .count();
                     let end = raw.trim_end_matches(['\n', '\r']);
                     if let Some((_, closing)) = end.rsplit_once('\n')
+                        && closing.len() - closing.trim_start_matches(' ').len() < 4
                         && closing.trim().len() >= n
                         && closing.trim().bytes().all(|v| v == marker)
                     {
@@ -231,6 +312,7 @@ impl Structure {
         mut publish: impl FnMut(&mut Self, u64) -> io::Result<()>,
     ) -> io::Result<Self> {
         let big = src.stamp.tier() > 1;
+        let start = prologue(src)?;
         let mut s = Self {
             toc: Records::new(if big { 4096 } else { 16384 }),
             refs: Records::new(4096),
@@ -244,7 +326,7 @@ impl Structure {
             && (bytes.len()<=8192 || bytes.iter().filter(|b| b.is_ascii_punctuation() || **b==10).take(8193).count()<=8192)
             && let Ok(text) = std::str::from_utf8(bytes)
         {
-            if s.exact(text)? {
+            if s.exact(&text[start..], start as u32)? {
                 return Ok(s);
             }
             s = Self {
@@ -273,6 +355,12 @@ impl Structure {
                     publish(&mut s, offset)?;
                     next = offset + 16_000_000;
                 }
+                let skip = start.saturating_sub(offset as usize);
+                if skip >= line.len() {
+                    return Ok(());
+                }
+                let offset = offset + skip as u64;
+                let line = &line[skip..];
                 let continuation = previous_fragment;
                 previous_fragment =
                     !line.ends_with('\n') && offset + (line.len() as u64) < src.stamp.len;
@@ -408,6 +496,15 @@ impl Structure {
                     paragraph = false;
                     return Ok(());
                 }
+                if ch == b'<'
+                    && !continuation
+                    && !previous_fragment
+                    && cur.len == 0
+                    && s.anchor(at, line)?
+                {
+                    paragraph = false;
+                    return Ok(());
+                }
                 if !continuation && trim.is_empty() {
                     s.push(cur)?;
                     cur = Block::default();
@@ -539,6 +636,25 @@ impl Structure {
         Ok(s)
     }
 }
+/// Look up a case-sensitive HTML ID, verifying collisions against the source.
+/// Traversal is newest-first, so retain the earliest exact match.
+pub fn anchor_offset(src: &Source, refs: &mut Records, name: &str) -> Option<u32> {
+    let key = hash(name);
+    let mut n = *refs.buckets.get((key & 8191) as usize)?;
+    let mut found = None;
+    while n > 0 {
+        let b = refs.get((n - 1) as usize);
+        n = b.aux;
+        if b.kind == ANCHOR
+            && b.lines == (key >> 16) as u16
+            && b.len as usize == name.len()
+            && src.read(b.at as u64, b.len as usize).ok()? == name.as_bytes()
+        {
+            found = Some(b.at);
+        }
+    }
+    found
+}
 pub fn definition(src: &Source, refs: &mut Records, name: &str) -> Option<String> {
     let key = hash(name);
     let mut n = *refs.buckets.get((key & 8191) as usize)?;
@@ -546,7 +662,7 @@ pub fn definition(src: &Source, refs: &mut Records, name: &str) -> Option<String
     while n > 0 {
         let b = refs.get((n - 1) as usize);
         n = b.aux;
-        if b.lines != (key >> 16) as u16 {
+        if b.kind == ANCHOR || b.lines != (key >> 16) as u16 {
             continue;
         }
         let text = String::from_utf8(src.read(b.at as u64, b.len as usize).ok()?).ok()?;

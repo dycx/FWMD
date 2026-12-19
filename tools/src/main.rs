@@ -14,7 +14,7 @@ const GRAPHS:[&str;6]=[
 "gantt\n title 开发计划\n dateFormat YYYY-MM-DD\n section MVP\n Index :a1, 2026-01-01, 3d\n Render :after a1, 4d"];
 fn intro(id: usize) -> String {
     let mut s = format!(
-        r#"# FWMD · 阅读样本 {id:02}
+        r#"# MoRead · 阅读样本 {id:02}
 
 [文末定义][end] 与脚注[^n]。**粗体**、*斜体*、~~删除~~、`inline`、[章节](#anchor)。
 
@@ -265,7 +265,7 @@ fn deterministic() {
 
 #[test]
 fn same_body_only_definition_offsets_differ() {
-    let dir = std::env::temp_dir().join(format!("fwmd-test-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("moread-test-{}", std::process::id()));
     fs::create_dir(&dir).unwrap();
     let mut manifest = File::create_new(dir.join("test.tsv")).unwrap();
     let body = "text [ref][end]\n\n".to_owned() + END;

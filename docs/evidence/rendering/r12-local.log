@@ -1,0 +1,53 @@
+running 1 test
+diag parse=4556082
+diag layout=5205706
+diag svg=5231903
+diag font=5237203
+diag tree=6340227
+diag raster=7397962
+media_kind=0 requested=7397962
+diag parse=19586
+diag layout=673703
+diag svg=700520
+diag font=705820
+diag tree=1808707
+diag raster=2844716
+media_kind=0 requested=2844716
+test media::tests::cold_diagram ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 46 filtered out; finished in 0.02s
+running 1 test
+suite=commonmark-0.31.2-spec.json examples=652 parser_html=630 glyph_text=566
+suite=cmark-gfm-spec.txt examples=672 parser_html=620 glyph_text=585
+suite=cmark-gfm-extensions.txt examples=30 parser_html=4 glyph_text=21
+suite=cmark-gfm-regression.txt examples=26 parser_html=18 glyph_text=14
+suite=markdown-it-commonmark_extras.txt examples=75 parser_html=60 glyph_text=57
+suite=markdown-it-linkify.txt examples=19 parser_html=6 glyph_text=11
+suite=markdown-it-normalize.txt examples=16 parser_html=3 glyph_text=10
+suite=markdown-it-smartquotes.txt examples=19 parser_html=0 glyph_text=3
+suite=markdown-it-strikethrough.txt examples=15 parser_html=4 glyph_text=8
+suite=markdown-it-tables.txt examples=38 parser_html=8 glyph_text=27
+documents=216 layouts=21994
+media_kind=1 requested=87500
+media_kind=1 requested=61835
+media_kind=1 requested=104423
+diag parse=4556082
+diag layout=5205642
+diag svg=5231839
+diag font=5237139
+diag tree=6340163
+diag raster=7397898
+media_kind=0 requested=7397898
+media_kind=1 requested=67507
+media_kind=1 requested=57665
+media_kind=1 requested=96984
+diag parse=19586
+diag layout=673703
+diag svg=700520
+diag font=705820
+diag tree=1808707
+diag raster=2844716
+media_kind=0 requested=2844716
+test layout::corpus::local_corpus ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 46 filtered out; finished in 0.61s

@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
-bin=${1:-./target/release/fwmd}
+bin=${1:-./target/release/moread}
 wc -c "$bin"
 for round in 1 2 3 4 5; do
     for name in mixed-01 bytes-256000000; do
