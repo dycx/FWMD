@@ -70,7 +70,7 @@ MB 按 1,000,000 字节计算。首屏依赖文末引用时，程序会等待定
 
 当前仍为工程预览版。[Windows 实机报告](docs/VALIDATION.md)记录了 v0.1.0 的性能和已知问题。[后续修复与复测](docs/WINDOWS_FIXES.md)给出了引用列表重叠的前后截图、图标预览及开发版测试结果。完整 CommonMark / GFM 一致性、复杂嵌套、HTML 合并单元格、双向文字与部分图表仍有限制。
 
-另见[渲染测试与已知差异](docs/RENDERING.md)、[验收契约](docs/ACCEPTANCE.md)和[开发指南](docs/BUILD.md)。
+另见[一致性差异根因分析](docs/CONFORMANCE.md)、[渲染测试与已知差异](docs/RENDERING.md)、[验收契约](docs/ACCEPTANCE.md)和[开发指南](docs/BUILD.md)。
 
 遇到排版问题时，欢迎[提交 Issue](https://github.com/dycx/FWMD/issues/new)，附上最小复现文档、预期效果、截图、Windows 版本及显示缩放比例。公开提交前请移除敏感内容。
 
