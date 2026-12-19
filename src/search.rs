@@ -15,6 +15,7 @@ pub struct Hits {
     pub first: usize,
     pub count: usize,
     pub offsets: Vec<u64>,
+    _window: Option<crate::budget::Lease>,
 }
 impl Hits {
     pub fn at(&self, i: usize) -> Option<u64> {
@@ -26,9 +27,11 @@ pub fn find(src: &Source, q: &str, want: usize, cancel: impl Fn() -> bool) -> Op
     if q.is_empty() || q.len() > 2048 {
         return None;
     }
+    let _scratch = crate::budget::WORK.take(128 << 10).ok()?;
     let finder = memchr::memmem::Finder::new(q);
     let mut result = Hits {
         first: want / WINDOW * WINDOW,
+        _window: Some(crate::budget::SEARCH.take(WINDOW * 8 + 128).ok()?),
         ..Default::default()
     };
     let mut pos = 0;
@@ -100,6 +103,7 @@ impl Search {
 }
 #[test]
 fn pages() {
+    let _session = crate::budget::reader_session();
     use std::io::Write;
     let mut f = tempfile::NamedTempFile::new().unwrap();
     f.write_all(&vec![b'a'; PAGE - 1]).unwrap();

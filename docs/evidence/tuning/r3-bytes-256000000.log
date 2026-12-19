@@ -1,0 +1,5 @@
+first_ms=615.80 rows=398393 tabs=1
+admission_peak=7724369 denied=0 rust_live=5238440 rust_peak=9373274 SOURCE=0 INDEX=0 PAGED_INDEX=491520 CACHE=941393 SEARCH=0 QUEUES=1048576 DRAW=1048576 WORK=4194304 PAGES=410888 frame=4096000
+evictions=0 cache_live=941393
+peak_rss=111017984 bytes
+frames=121 p50_work_us=2228 p95_work_us=2381 p99_work_us=2475 max_us=3035 cache=941393 total_ms=884

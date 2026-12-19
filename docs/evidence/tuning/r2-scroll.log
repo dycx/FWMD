@@ -1,0 +1,25 @@
+first_ms=126.47 rows=18142 tabs=1
+leg=0 peak=114262016 used=300926 first=0
+leg=1 peak=149225472 used=16096958 first=18141
+leg=2 peak=153534464 used=5828127 first=0
+leg=3 peak=155287552 used=16727681 first=18141
+leg=4 peak=155287552 used=6169863 first=0
+leg=5 peak=155287552 used=16682271 first=18141
+leg=6 peak=156499968 used=5717129 first=0
+leg=7 peak=156827648 used=16742125 first=18141
+leg=8 peak=157564928 used=5267561 first=0
+leg=9 peak=157761536 used=16759129 first=18141
+leg=10 peak=157761536 used=5026497 first=0
+leg=11 peak=157761536 used=16695406 first=18141
+leg=12 peak=157761536 used=4868953 first=0
+leg=13 peak=157761536 used=16755467 first=18141
+leg=14 peak=157761536 used=4717590 first=0
+leg=15 peak=157761536 used=16706338 first=18141
+leg=16 peak=157761536 used=4658457 first=0
+leg=17 peak=157761536 used=16724244 first=18141
+leg=18 peak=157761536 used=4591520 first=0
+leg=19 peak=157761536 used=16738482 first=18141
+admission_peak=55165085 denied=0 rust_live=23285297 rust_peak=38363895 SOURCE=11837617 INDEX=3481600 PAGED_INDEX=0 CACHE=16777216 SEARCH=0 QUEUES=1048576 DRAW=1048576 WORK=20971520 PAGES=0
+evictions=14178 cache_live=4532434
+peak_rss=157761536 bytes
+frames=20001 p50_work_us=2234 p95_work_us=2471 p99_work_us=2568 max_us=3927 cache=4532434 total_ms=45241

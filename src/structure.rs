@@ -4,22 +4,69 @@ use crate::{
 };
 use std::io;
 pub const SLICE: u16 = 17;
+pub const ORDERED: u16 = 18;
+
+// Shared by the scanner and highlighter. Delimiters in strings or single-line
+// comments cannot start a multiline comment on the next virtual row.
+pub fn literal(s: &str, comment: &mut bool) -> Option<(usize, u8)> {
+    if *comment || s.starts_with("/*") {
+        let from = if *comment { 0 } else { 2 };
+        let end = s[from..].find("*/").map(|i| from + i + 2);
+        *comment = end.is_none();
+        return Some((end.unwrap_or(s.len()), 3));
+    }
+    if s.starts_with("//") || s.starts_with('#') || s.starts_with("-- ") {
+        return Some((s.find('\n').unwrap_or(s.len()), 3));
+    }
+    let quote = s.as_bytes()[0];
+    if !matches!(quote, 34 | 39 | 96) {
+        return None;
+    }
+    let mut escaped = false;
+    for (i, b) in s.bytes().enumerate().skip(1) {
+        if b == 10 || (b == quote && !escaped) {
+            return Some((i + 1, 7));
+        }
+        escaped = b == 92 && !escaped;
+    }
+    Some((s.len(), 7))
+}
+fn scan_comments(mut line: &str, comment: &mut bool) {
+    while !line.is_empty() {
+        if let Some((n, _)) = literal(line, comment) {
+            line = &line[n..];
+        } else if let Some(i) = line.as_bytes()[1..]
+            .iter()
+            .position(|&b| matches!(b, 35 | 34 | 39 | 96 | 47 | 45))
+        {
+            line = &line[i + 1..]
+        } else {
+            break;
+        }
+    }
+}
 // Carry emphasis and code delimiters when a long paragraph has to be virtualized.
 fn delimiters(mut state: u32, t: &str) -> u32 {
     let b = t.as_bytes();
     let mut k = 0;
     while k < b.len() {
-        if b[k] == 92 {
+        if b[k] == 92 && state >> 6 == 0 {
             k += 2;
             continue;
         }
         let c = b[k];
         if c == 96 {
-            state ^= 8;
-            k += 1;
+            let run = b[k..].iter().take_while(|&&v| v == 96).count();
+            let open = state >> 6;
+            if open == 0 && run < 1024 {
+                state |= (run as u32) << 6
+            } else if open == run as u32 {
+                state &= 63
+            }
+            k += run;
             continue;
         }
-        if state & 8 == 0 && matches!(c, 42 | 95 | 126) {
+        if state >> 6 == 0 && matches!(c, 42 | 95 | 126) {
             if b.get(k + 1) == Some(&c) {
                 state ^= if c == 126 {
                     4
@@ -188,6 +235,8 @@ impl Structure {
         };
         if let Some(bytes) = &src.data
             && bytes.len() <= 100000
+            // Bound native parser node pressure on punctuation-only inputs.
+            && (bytes.len()<=8192 || bytes.iter().filter(|b| b.is_ascii_punctuation() || **b==10).take(8193).count()<=8192)
             && let Ok(text) = std::str::from_utf8(bytes)
         {
             if s.exact(text)? {
@@ -208,16 +257,24 @@ impl Structure {
         let mut comment = false;
         let mut row_comment = false;
         let mut paragraph = false;
+        let mut previous_fragment = false;
+        let mut pending_def = None::<Block>;
+        let mut ordered = None::<(u8, u32)>;
         scan(
             src,
             |offset, line| {
+                let continuation = previous_fragment;
+                previous_fragment =
+                    !line.ends_with('\n') && offset + (line.len() as u64) < src.stamp.len;
                 let at = offset as u32;
                 let len = line.len() as u32;
                 let t = line.trim_end_matches(['\r', '\n']);
                 let trim = t.trim_start_matches(' ');
                 let ch = trim.as_bytes().first().copied().unwrap_or(0);
                 let marks = trim.bytes().take_while(|&c| c == ch).count();
-                let delim = matches!(ch, b'~' | 96)
+                let delim = !continuation
+                    && !previous_fragment
+                    && matches!(ch, b'~' | 96)
                     && marks >= 3
                     && t.len() - trim.len() <= 3
                     && (fence.is_some() || ch != 96 || !trim[marks..].as_bytes().contains(&96));
@@ -240,12 +297,8 @@ impl Structure {
                         cur = Block::default();
                         return Ok(());
                     }
-                    if memchr::memchr(b'/', line.as_bytes()).is_some() {
-                        let mut rest = line;
-                        while let Some(i) = rest.find(if comment { "*/" } else { "/*" }) {
-                            comment = !comment;
-                            rest = &rest[i + 2..];
-                        }
+                    if comment || line.contains('/') {
+                        scan_comments(line, &mut comment)
                     }
                     cur.kind = if cur.kind == CODE {
                         CODE
@@ -257,6 +310,44 @@ impl Structure {
                     cur.len += len;
                     cur.lines += 1;
                     return Ok(());
+                }
+                if let Some(mut b) = pending_def.take() {
+                    if b.len + len <= 8192 && !trim.is_empty() {
+                        let raw = src.read(b.at as u64, (b.len + len) as usize)?;
+                        let joined = std::str::from_utf8(&raw).unwrap_or_default();
+                        let parser = pulldown_cmark::Parser::new(joined);
+                        if let Some((label, def)) = parser.reference_definitions().iter().next()
+                            && def.span.start < b.len as usize
+                        {
+                            b.len += len;
+                            b.aux = hash(label);
+                            s.refs.reference(b)?;
+                            return Ok(());
+                        }
+                    }
+                    cur = b;
+                    paragraph = true;
+                    inline = 0;
+                }
+                let ordinal = (!continuation && trim.len() == t.len())
+                    .then(|| {
+                        let n = trim.bytes().take_while(u8::is_ascii_digit).count();
+                        if !(1..=9).contains(&n)
+                            || !trim[n..].starts_with(". ") && !trim[n..].starts_with(") ")
+                        {
+                            return None;
+                        }
+                        let marker = trim.as_bytes()[n];
+                        let number = match ordered {
+                            Some((m, v)) if m == marker => v,
+                            _ => trim[..n].parse::<u32>().ok()?,
+                        };
+                        ordered = Some((marker, number.saturating_add(1)));
+                        Some(number)
+                    })
+                    .flatten();
+                if ordinal.is_none() && !continuation && trim.len() == t.len() && !trim.is_empty() {
+                    ordered = None
                 }
                 if let Some((head, odd)) = table {
                     if t.contains('|') && !t.trim().is_empty() && !delim {
@@ -287,13 +378,14 @@ impl Structure {
                     paragraph = false;
                     return Ok(());
                 }
-                if trim.is_empty() {
+                if !continuation && trim.is_empty() {
                     s.push(cur)?;
                     cur = Block::default();
                     paragraph = false;
                     return Ok(());
                 }
-                if cur.lines == 1
+                if !continuation
+                    && cur.lines == 1
                     && t.contains('|')
                     && t.contains('-')
                     && trim.trim_matches('|').split('|').all(|v| {
@@ -308,7 +400,8 @@ impl Structure {
                     cur = Block::default();
                     return Ok(());
                 }
-                if cur.lines > 0
+                if !continuation
+                    && cur.lines > 0
                     && paragraph
                     && matches!(ch, b'=' | b'-')
                     && marks == trim.trim_end().len()
@@ -320,7 +413,8 @@ impl Structure {
                     paragraph = false;
                     return Ok(());
                 }
-                if ch == b'#'
+                if !continuation
+                    && ch == b'#'
                     && marks <= 6
                     && trim[marks..].chars().next().is_none_or(char::is_whitespace)
                     && t.len() - trim.len() <= 3
@@ -336,8 +430,12 @@ impl Structure {
                         ..Default::default()
                     });
                 }
-                if let Some((label, dest)) = trim.strip_prefix('[').and_then(|x| x.split_once("]:"))
-                    && !dest.trim().is_empty()
+                if !continuation
+                    && !previous_fragment
+                    && let Some((label, dest)) =
+                        trim.strip_prefix('[').and_then(|x| x.split_once("]:"))
+                    && t.len() - trim.len() <= 3
+                    && !label.is_empty()
                 {
                     s.push(cur)?;
                     cur = Block::default();
@@ -350,25 +448,29 @@ impl Structure {
                         aux: hash(label),
                         lines: 1,
                     };
+                    if !foot && dest.trim().is_empty() {
+                        pending_def = Some(b);
+                        return Ok(());
+                    }
                     s.refs.reference(b)?;
                     if foot {
                         s.push(b)?
                     }
                     return Ok(());
                 }
-                let list = (matches!(ch, b'-' | b'+' | b'*') && trim[1..].starts_with(' '))
-                    || trim.split_once(". ").is_some_and(|(n, _)| {
-                        !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())
-                    });
+                let list = !continuation
+                    && (ordinal.is_some()
+                        || matches!(ch, b'-' | b'+' | b'*') && trim[1..].starts_with(' '));
                 let split = list && t.len() == trim.len() && cur.lines >= 8
                     || cur.lines >= 100
                     || cur.len + len > 8192
                     || cur.lines > 0 && trim.starts_with("$$");
                 if split {
-                    let continuing = paragraph && !list && !trim.starts_with("$$");
+                    let continuing =
+                        paragraph && (continuation || (!list && !trim.starts_with("$$")));
                     if continuing {
                         cur.kind = SLICE;
-                        cur.aux |= inline << 8;
+                        cur.aux |= inline << 16;
                     }
                     s.push(cur)?;
                     cur = Block::default();
@@ -379,7 +481,11 @@ impl Structure {
                 }
                 if cur.len == 0 {
                     cur.at = at;
-                    paragraph = !list && ch != b'>';
+                    paragraph = !list && (continuation || ch != b'>');
+                    if let Some(n) = ordinal {
+                        cur.kind = ORDERED;
+                        cur.aux = n;
+                    }
                     if cur.kind != SLICE {
                         inline = 0
                     }
@@ -394,6 +500,9 @@ impl Structure {
             cancel,
         )?;
         s.push(cur)?;
+        if let Some(b) = pending_def {
+            s.push(b)?
+        }
         s.rows.seal()?;
         s.refs.seal()?;
         s.toc.seal()?;

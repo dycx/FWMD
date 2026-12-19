@@ -36,6 +36,7 @@ pub struct Pic {
 pub struct Reply {
     pub id: u64,
     pub result: Option<Pic>,
+    _workspace: Option<crate::budget::Lease>,
 }
 pub struct Worker {
     state: Arc<Mutex<Vec<Job>>>,
@@ -53,9 +54,17 @@ impl Worker {
                 if let Some(job) = j {
                     let id = job.key();
                     let stale = || !q.lock().unwrap().iter().any(|j| j.key() == id);
-                    let result = std::panic::catch_unwind(|| render(&job, stale)).unwrap_or(None);
+                    // Retain the admission until the UI transfers the result to the LRU.
+                    let permit = crate::budget::WORK.take(16 << 20).ok();
+                    let result = permit.as_ref().and_then(|_| {
+                        std::panic::catch_unwind(|| render(&job, stale)).unwrap_or(None)
+                    });
                     if proxy
-                        .send_event(Msg::Picture(Reply { id, result }))
+                        .send_event(Msg::Picture(Reply {
+                            id,
+                            result,
+                            _workspace: permit,
+                        }))
                         .is_err()
                     {
                         break;
@@ -108,7 +117,7 @@ fn dimensions(w: f32, h: f32, target: f32, width: i32) -> Option<(u32, u32, f32)
         return None;
     }
     let scale = target
-        .min(width as f32 / w)
+        .min(width.min(4096) as f32 / w)
         .min(2048. / h)
         .min((720000. / (w * h)).sqrt());
     if scale <= 0.0 {
@@ -168,12 +177,12 @@ fn photo(j: &Job, cancel: &impl Fn() -> bool) -> Option<Pic> {
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(8192);
     limits.max_image_height = Some(8192);
-    limits.max_alloc = Some(12 << 20);
+    limits.max_alloc = Some(8 << 20);
     reader.limits(limits);
     use image::ImageDecoder;
     let decoder = reader.into_decoder().ok()?;
     let (w, h) = decoder.dimensions();
-    if decoder.total_bytes() > 10 << 20 || w as u64 * h as u64 > 3_000_000 || cancel() {
+    if decoder.total_bytes() > 6 << 20 || w as u64 * h as u64 > 3_000_000 || cancel() {
         return None;
     }
     let (a, b, _) = dimensions(w as f32, h as f32, 1., j.width)?;

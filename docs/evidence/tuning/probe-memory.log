@@ -1,0 +1,22 @@
+sample=probe
+rss_kib=101440 elapsed=00:04
+Physical footprint:         35.4M
+Physical footprint (peak):  39.1M
+Malloc Large                      4048K    4016K    4016K       0K       0K       0K       0K        1         see MALLOC ZONE table below
+Malloc Large (empty)              8080K    8000K    8000K       0K       0K       0K       0K        2         see MALLOC ZONE table below
+mapped file                      265.8M    13.6M       0K       0K       0K       0K       0K       30
+mapped file                 [ 22.4M   928K     0K     0K] r--/r-x SM=PRV          /System/Library/Fonts/Hiragino Sans GB.ttc
+mapped file                 [  768K   112K     0K     0K] r--/r-x SM=ALI          /System/Library/Fonts/Supplemental/Arial.ttf
+mapped file                 [  736K    96K     0K     0K] r--/r-x SM=ALI          /System/Library/Fonts/Supplemental/Arial Bold.ttf
+stage=main resident=6766592 footprint=2507160
+stage=event-loop resident=30113792 footprint=7045792
+stage=reader resident=30294016 footprint=7078560
+stage=window resident=75776000 footprint=14549904
+stage=surface resident=75857920 footprint=14549904
+stage=begin-frame resident=77725696 footprint=16024464
+stage=drawn resident=83705856 footprint=20251560
+stage=presented resident=83705856 footprint=20251560
+stage=begin-frame resident=99516416 footprint=32785368
+stage=drawn resident=99516416 footprint=32785368
+stage=presented resident=99516416 footprint=32785368
+stage=idle resident=103677952 footprint=36815808

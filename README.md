@@ -1,6 +1,6 @@
 # FWMD
 
-原生、只读、离线 Markdown 桌面阅读器。Windows 10/11 x64 单文件位于 [dist/FWMD.exe](dist/FWMD.exe)。当前为可运行的工程预览版。Windows 实机性能和完整 CommonMark/GFM 一致性尚未验收。详见[验收契约](docs/ACCEPTANCE.md)和[实测记录](docs/RESULTS.md)。
+原生、只读、离线 Markdown 桌面阅读器。Windows 10/11 x64 单文件位于 [dist/FWMD.exe](dist/FWMD.exe)。当前为可运行的工程预览版。Windows 实机性能和完整 CommonMark/GFM 一致性尚未验收。详见[最新优化对照与风险](docs/OPTIMIZATION.md)、[验收契约](docs/ACCEPTANCE.md)和[第一版里程碑记录](docs/RESULTS.md)。
 
 ![FWMD 浅色主题](docs/light.png)
 
@@ -45,7 +45,7 @@ scripts/stress-macos.sh
 scripts/idle-macos.sh
 ```
 
-以上命令实际启动窗口，结束后自动关闭。滚动和页签脚本默认使用 `corpus/`。脚本和自动测量工具仅用于开发，正常阅读不会启动辅助进程。
+以上命令实际启动窗口，结束后自动关闭。空闲探针使用 macOS 的 proc_pid_rusage 分阶段输出 resident 和 footprint 字节数。短测与长测会报告受控资源准入峰值、Rust 堆请求峰值、LRU 淘汰次数和帧缓冲字节数。各项统计有重叠，不能直接相加。滚动和页签脚本默认使用 `corpus/`。脚本和自动测量工具仅用于开发，正常阅读不会启动辅助进程。
 
 ## 交叉编译 Windows
 
@@ -78,4 +78,3 @@ scripts/windows.sh --offline
 - `src/search.rs` 在后台按 UTF-8 原文精确查找，计算全部命中数，最多保存 32,768 个偏移。跨结果窗口时后台重扫。搜索可命中未在阅读视图中显示的源语法。
 - `src/platform.rs` 处理字体、主题、系统窗口接口、文件身份和通知。notify 监听目录并防抖，原生流不可用时仅轮询打开文件的元数据。
 - `vendor/mermaid` 基于 MIT 授权的 mermaid-rs-renderer 0.3.1，替换字体度量，禁用 CLI 和内置 PNG 路径。说明见 [FWMD.md](vendor/mermaid/FWMD.md)。数学字体和依赖许可见 [licenses](licenses/)。修改 Windows 依赖后可运行 `scripts/notices.sh` 更新汇总。
-

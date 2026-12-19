@@ -1,0 +1,10 @@
+sample=before
+rss_kib=101376 elapsed=00:04
+Physical footprint:         35.3M
+Physical footprint (peak):  39.0M
+Malloc Large                      4048K    4016K    4016K       0K       0K       0K       0K        1         see MALLOC ZONE table below
+Malloc Large (empty)              8080K    8000K    8000K       0K       0K       0K       0K        2         see MALLOC ZONE table below
+mapped file                      265.8M    13.6M       0K       0K       0K       0K       0K       30
+mapped file                 [ 22.4M   928K     0K     0K] r--/r-x SM=PRV          /System/Library/Fonts/Hiragino Sans GB.ttc
+mapped file                 [  768K   112K     0K     0K] r--/r-x SM=ALI          /System/Library/Fonts/Supplemental/Arial.ttf
+mapped file                 [  736K    96K     0K     0K] r--/r-x SM=ALI          /System/Library/Fonts/Supplemental/Arial Bold.ttf

@@ -45,12 +45,17 @@ pub struct Source {
     pub path: PathBuf,
     pub stamp: Stamp,
     pub data: Option<Arc<[u8]>>,
+    _bytes: Option<Arc<crate::budget::Lease>>,
 }
 impl Source {
     pub fn open(path: &Path) -> io::Result<Self> {
         let mut f = File::open(path)?;
         let stamp = Stamp::of(&f)?;
+        let mut permit = None;
         let data = if stamp.tier() == 1 {
+            permit = Some(Arc::new(
+                crate::budget::SOURCE.take(stamp.len as usize + 128)?,
+            ));
             let mut b = Arc::<[u8]>::new_uninit_slice(stamp.len as usize);
             // Initialize the single final allocation before handing it to Read.
             Arc::get_mut(&mut b)
@@ -70,6 +75,7 @@ impl Source {
             path: path.into(),
             stamp,
             data,
+            _bytes: permit,
         })
     }
     pub fn checked(&self) -> io::Result<File> {
@@ -87,7 +93,11 @@ impl Source {
             return Ok(b[pos as usize..pos as usize + len].into());
         }
         let f = self.checked()?;
-        let mut bytes = vec![0; len];
+        let mut bytes = Vec::new();
+        bytes
+            .try_reserve_exact(len)
+            .map_err(|_| Error::other("读取缓冲区不足"))?;
+        bytes.resize(len, 0);
         let mut i = 0;
         while i < len {
             #[cfg(windows)]
@@ -172,4 +182,22 @@ pub fn scan(
         )?
     }
     Ok(())
+}
+
+#[test]
+fn reload_and_search_pin_share_quota() {
+    use crate::budget::{SOURCE, reader_session};
+    let _session = reader_session();
+    let file = tempfile::NamedTempFile::new().unwrap();
+    file.as_file().set_len(16_000_000).unwrap();
+    let old = Source::open(file.path()).unwrap();
+    let search = old.clone();
+    drop(old);
+    let fresh = Source::open(file.path()).unwrap();
+    assert_eq!(SOURCE.live(), 32_000_256);
+    assert!(Source::open(file.path()).is_err());
+    drop(search);
+    let next = Source::open(file.path()).unwrap();
+    drop((fresh, next));
+    assert_eq!(SOURCE.live(), 0);
 }

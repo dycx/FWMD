@@ -16,25 +16,52 @@ pub enum Key {
     Row(usize),
     Media(u64),
 }
+use crate::budget::{CACHE, Lease, PAGES};
+pub struct Entry<T> {
+    value: T,
+    _lease: Option<Lease>,
+    _page: Option<Lease>,
+}
+impl<T> std::ops::Deref for Entry<T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        &self.value
+    }
+}
+impl<T: Default> Default for Entry<T> {
+    fn default() -> Self {
+        Self {
+            value: T::default(),
+            _lease: None,
+            _page: None,
+        }
+    }
+}
+const MAX_KEYS: usize = 4096;
+// 8192 buckets (key pointer, node pointer, control bytes) plus headers.
+// Nodes themselves and the Rc headers are charged to the entry.
+const TABLE: usize = 192 * 1024;
 pub struct Cache {
     map: LruCache<Key, (Rc<dyn Any>, usize)>,
+    _table: Lease,
     pub used: usize,
     cap: usize,
-    pg: usize,
+    pub evictions: usize,
 }
 impl Cache {
     pub fn new() -> Self {
+        let table = CACHE.take(TABLE).expect("one shared LRU per reader");
         Self {
-            map: LruCache::unbounded(),
+            map: LruCache::new(MAX_KEYS.try_into().unwrap()),
+            _table: table,
+            used: TABLE,
             cap: 4 << 20,
-            used: 0,
-            pg: 0,
+            evictions: 0,
         }
     }
     pub fn reset(&mut self, small: bool) {
-        self.map = LruCache::unbounded();
-        self.used = 0;
-        self.pg = 0;
+        self.map.clear();
+        self.used = TABLE;
         self.cap = if small { 4 } else { 16 } << 20;
     }
     pub fn invalidate_rows(&mut self) {
@@ -44,47 +71,57 @@ impl Cache {
             .filter_map(|(k, _)| matches!(k, Key::Row(_)).then_some(*k))
             .collect();
         for k in rows {
-            if let Some((_, s)) = self.map.pop(&k) {
-                self.used -= s
-            }
+            self.remove(k)
         }
     }
-    pub fn get<T: 'static>(&mut self, k: Key) -> Option<Rc<T>> {
+    fn remove(&mut self, k: Key) {
+        if let Some((_, size)) = self.map.pop(&k) {
+            self.used -= size;
+        }
+    }
+    pub fn get<T: 'static>(&mut self, k: Key) -> Option<Rc<Entry<T>>> {
         self.map.get(&k)?.0.clone().downcast().ok()
     }
-    pub fn put<T: 'static>(&mut self, k: Key, v: T, size: usize) -> Rc<T> {
-        let v = Rc::new(v);
-        let size = size + std::mem::size_of::<T>() + 192;
-        if size > self.cap {
-            return v;
-        }
+    // On rejection drop the payload. A caller cannot keep an uncharged value.
+    pub fn put<T: 'static>(&mut self, k: Key, v: T, size: usize) -> Option<Rc<Entry<T>>> {
+        let n = size.checked_add(std::mem::size_of::<Entry<T>>() + 128)?;
         let page = matches!(k, Key::Page(_));
-        if let Some((_, s)) = self.map.pop(&k) {
-            self.used -= s;
-            if page {
-                self.pg -= 1
-            }
+        if n > self.cap - TABLE || (page && n > 4 << 20) {
+            return None;
         }
-        while self.used + size > self.cap || page && self.pg >= 63 {
-            if let Some((key, (_, bytes))) = self.map.pop_lru() {
-                self.used -= bytes;
-                if matches!(key, Key::Page(_)) {
-                    self.pg -= 1
-                }
-            } else {
-                break;
-            }
+        self.remove(k);
+        while self.map.len() == MAX_KEYS
+            || self.used + n > self.cap
+            || CACHE.live() + n > 16 << 20
+            || (page && PAGES.live() + n > 4 << 20)
+        {
+            let (_, (_, old)) = self.map.pop_lru()?;
+            self.used -= old;
+            self.evictions += 1;
         }
-        self.used += size;
-        if page {
-            self.pg += 1
-        }
-        self.map.put(k, (v.clone(), size));
-        v
+        let lease = CACHE.take(n).ok()?;
+        let pg = if page {
+            Some(PAGES.take(n).ok()?)
+        } else {
+            None
+        };
+        let entry = Rc::new(Entry {
+            value: v,
+            _lease: Some(lease),
+            _page: pg,
+        });
+        self.used += n;
+        self.map.put(k, (entry.clone(), n));
+        Some(entry)
     }
     pub fn bytes(&mut self, s: &Source, mut pos: u64, mut len: usize) -> std::io::Result<Vec<u8>> {
         if s.data.is_some() {
             return s.read(pos, len);
+        }
+        // Even a hit is stale after atomic replace or truncation.
+        if let Err(err) = s.checked() {
+            self.reset(false);
+            return Err(err);
         }
         let mut out = Vec::with_capacity(len);
         while len > 0 {
@@ -96,6 +133,7 @@ impl Cache {
                 let n = (s.stamp.len - base).min(PAGE as u64) as usize;
                 let b = s.read(base, n)?;
                 self.put(key, b, n)
+                    .ok_or(std::io::Error::other("页缓存配额已满"))?
             };
             let i = (pos - base) as usize;
             let take = (page.len() - i).min(len);
@@ -109,6 +147,7 @@ impl Cache {
         Ok(out)
     }
 }
+#[derive(Default)]
 pub struct Glyph {
     pub dx: i32,
     pub img: Image,
@@ -157,10 +196,10 @@ impl Fonts {
         }
         Some((shaped, scale))
     }
-    pub fn glyph(&mut self, ch: char, size: i32, style: u8) -> Rc<Glyph> {
+    pub fn glyph(&mut self, ch: char, size: i32, style: u8) -> Rc<Entry<Glyph>> {
         self.by_id(ch, size, style, 0)
     }
-    pub fn by_id(&mut self, ch: char, size: i32, style: u8, gid: u16) -> Rc<Glyph> {
+    pub fn by_id(&mut self, ch: char, size: i32, style: u8, gid: u16) -> Rc<Entry<Glyph>> {
         let size = size.clamp(6, 160);
         let family = if ch as u32 >= 0x2e80 {
             3
@@ -217,7 +256,7 @@ impl Fonts {
             break;
         }
         let n = g.img.data.capacity();
-        self.cache.put(key, g, n)
+        self.cache.put(key, g, n).unwrap_or_default()
     }
 }
 pub const LIGHT: [u32; 12] = [
@@ -311,5 +350,37 @@ impl Canvas<'_> {
             x += g.dx;
         }
         x
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn pinned_eviction_and_rejection() {
+        let _session = crate::budget::reader_session();
+        let mut cache = Cache::new();
+        let pin = cache.put(Key::Page(0), vec![0u8; PAGE], PAGE).unwrap();
+        let weak = Rc::downgrade(&pin);
+        cache.reset(false);
+        assert!(pin._page.is_some() && pin._lease.is_some());
+        assert!(PAGES.live() >= PAGE);
+        assert!(cache.get::<Vec<u8>>(Key::Page(0)).is_none());
+        assert!(cache.put(Key::Page(1), (), 4 << 20).is_none());
+        assert!(cache.put(Key::Row(0), (), usize::MAX).is_none());
+        drop(pin);
+        assert!(weak.upgrade().is_none());
+    }
+    #[test]
+    fn invalidate_hit_after_truncation() {
+        let _session = crate::budget::reader_session();
+        let f = tempfile::NamedTempFile::new().unwrap();
+        f.as_file().set_len(16_000_001).unwrap();
+        let src = Source::open(f.path()).unwrap();
+        let mut c = Cache::new();
+        assert_eq!(c.bytes(&src, 0, 8).unwrap(), vec![0; 8]);
+        f.as_file().set_len(0).unwrap();
+        assert!(c.bytes(&src, 0, 8).is_err());
+        assert!(c.map.is_empty());
     }
 }

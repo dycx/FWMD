@@ -145,6 +145,7 @@ impl Tree {
 }
 pub struct Doc {
     pub src: Source,
+    _index: crate::budget::Lease,
     pub rows: Records,
     pub groups: Vec<usize>,
     pub tree: Tree,
@@ -157,9 +158,18 @@ impl Doc {
     pub fn new(src: Source, cancel: impl Fn() -> bool) -> io::Result<Self> {
         let tier = src.stamp.tier();
         let len = src.stamp.len;
+        use crate::budget::{INDEX, PAGED_INDEX, WORK};
+        // Three bounded record arrays, hash heads, groups, tree, estimates,
+        // heights and headroom for headers. At most two live paged generations.
+        let permit = match tier {
+            1 => INDEX.take((len as usize * 112 + 65536).min(3400 * 1024))?,
+            2 => PAGED_INDEX.take(480 * 1024)?,
+            _ => PAGED_INDEX.take(1024)?,
+        };
         if tier == 3 {
             return Ok(Self {
                 src,
+                _index: permit,
                 total: len.div_ceil(4096) as usize,
                 rows: Records::new(1),
                 groups: vec![],
@@ -169,14 +179,16 @@ impl Doc {
                 heights: vec![],
             });
         }
+        let _scan = WORK.take(3 << 20)?;
         let a = crate::structure::Structure::build(&src, &cancel)?;
         let total = a.rows.n;
         let mut tree = Tree(vec![0; a.groups.len()]);
         for (i, n) in a.estimates.into_iter().enumerate() {
             tree.update(i, n * 100)
         }
-        Ok(Self {
+        let doc = Self {
             src,
+            _index: permit,
             rows: a.rows,
             groups: a.groups,
             tree,
@@ -188,7 +200,9 @@ impl Doc {
             } else {
                 vec![]
             },
-        })
+        };
+        debug_assert!(doc.index_bytes() <= if tier == 1 { 3400 * 1024 } else { 480 * 1024 });
+        Ok(doc)
     }
     pub fn measured(&mut self, i: usize, h: i32, size: i32) {
         if i >= self.heights.len() {
@@ -311,7 +325,6 @@ fn prefix() {
     assert_eq!(t.find(35), 2);
 }
 
-#[cfg(test)]
 impl Doc {
     pub fn index_bytes(&self) -> usize {
         self.refs.buckets.capacity() * 4

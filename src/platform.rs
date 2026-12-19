@@ -115,7 +115,7 @@ pub fn opened_path(f: &File) -> Option<PathBuf> {
 
 pub struct Watch {
     inner: notify::RecommendedWatcher,
-    tx: std::sync::mpsc::SyncSender<PathBuf>,
+    tx: std::sync::mpsc::SyncSender<()>,
     fallback: std::sync::Arc<
         std::sync::Mutex<std::collections::HashMap<PathBuf, Option<crate::source::Stamp>>>,
     >,
@@ -123,13 +123,25 @@ pub struct Watch {
 }
 impl Watch {
     pub fn new(proxy: winit::event_loop::EventLoopProxy<crate::Msg>) -> notify::Result<Self> {
+        // A busy directory must never enqueue its path list on the UI loop.
+        let pending = std::sync::Arc::new(std::sync::Mutex::new(Vec::<PathBuf>::new()));
         Self::with_callback(move |paths| {
-            let _ = proxy.send_event(crate::Msg::Changed(paths));
+            let mut batch = pending.lock().unwrap();
+            let wake = batch.is_empty();
+            for p in paths {
+                if !batch.contains(&p) && batch.len() < 256 {
+                    batch.push(p);
+                }
+            }
+            drop(batch);
+            if wake {
+                let _ = proxy.send_event(crate::Msg::Changed(pending.clone()));
+            }
         })
     }
     fn with_callback(callback: impl Fn(Vec<PathBuf>) + Send + 'static) -> notify::Result<Self> {
         use std::sync::mpsc;
-        let (tx, rx) = mpsc::sync_channel(256);
+        let (tx, rx) = mpsc::sync_channel(1);
         let fallback = std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::<
             PathBuf,
             Option<crate::source::Stamp>,
@@ -140,9 +152,7 @@ impl Watch {
             if let Ok(event) = result
                 && !event.kind.is_access()
             {
-                for path in event.paths {
-                    let _ = tx.try_send(path);
-                }
+                let _ = tx.try_send(());
             }
         })?;
         std::thread::spawn(move || {
@@ -154,18 +164,10 @@ impl Watch {
                     rx.recv_timeout(std::time::Duration::from_millis(600))
                 };
                 match first {
-                    Ok(first) => {
-                        paths.insert(first);
-                        let start = std::time::Instant::now();
-                        while start.elapsed().as_millis() < 700 {
-                            let Ok(p) = rx.recv_timeout(std::time::Duration::from_millis(180))
-                            else {
-                                break;
-                            };
-                            if paths.len() < 1024 {
-                                paths.insert(p);
-                            }
-                        }
+                    Ok(()) => {
+                        // Coalesce changes, then stat only the documents we own.
+                        std::thread::sleep(std::time::Duration::from_millis(120));
+                        let _ = rx.try_recv();
                     }
                     Err(mpsc::RecvTimeoutError::Disconnected) => break,
                     Err(_) => {}
@@ -215,10 +217,7 @@ impl Watch {
         for p in failed {
             next.remove(&p);
         }
-        let files: std::collections::HashSet<_> = all
-            .into_iter()
-            .filter(|p| p.parent().is_some_and(|dir| !next.contains(dir)))
-            .collect();
+        let files: std::collections::HashSet<_> = all.into_iter().collect();
         let mut watched = self.fallback.lock().unwrap();
         watched.retain(|p, _| files.contains(p));
         for path in files {
@@ -229,7 +228,7 @@ impl Watch {
             });
         }
         if !watched.is_empty() {
-            let _ = self.tx.try_send(PathBuf::new());
+            let _ = self.tx.try_send(());
         }
         self.parents = next;
     }

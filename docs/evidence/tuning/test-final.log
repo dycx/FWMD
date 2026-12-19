@@ -1,0 +1,64 @@
+    Finished `release` profile [optimized] target(s) in 0.06s
+     Running unittests src/main.rs (target/release/build/fwmd/a07fa0fbb2078073/out/fwmd-a07fa0fbb2078073)
+
+running 29 tests
+test budget::concurrent_admission ... ok
+test checks::bounded ... ok
+test checks::context ... ok
+test checks::snapshot ... ok
+test checks::spill ... ok
+test checks::utf8_split ... ok
+test index::prefix ... ok
+test layout::regressions::comment_markers_in_literals ... ok
+test layout::regressions::continuation_is_not_a_new_line ... ok
+test layout::regressions::escaped_table ... ok
+test layout::regressions::giant_emphasis ... ok
+test layout::regressions::link_split_inside_label_and_definition ... ok
+test layout::regressions::list_ordinal_continues ... ok
+test layout::regressions::long_code_span_double_ticks ... ok
+test layout::regressions::paged_reverse_and_eviction ... ok
+test layout::regressions::split_strong_opener_and_code_run ... ok
+test layout::regressions::upstream ... spec rendered=652 same_visible_text=569
+gfm_table rendered=9 same_visible_text=9
+gfm_tasklist rendered=2 same_visible_text=0
+gfm_strikethrough rendered=3 same_visible_text=3
+footnotes rendered=26 same_visible_text=1
+math rendered=47 same_visible_text=44
+regression rendered=212 same_visible_text=180
+ok
+test layout::regressions::wrapped_link_click_targets ... ok
+test media::tests::graphs ... flowchart TD 135x193 1.196167ms
+sequenceDiagram 540x263 875.75µs
+stateDiagram-v2 116x123 527.458µs
+classDiagram 88x290 581.083µs
+pie title Example 467x433 2.305375ms
+gantt 659x109 1.126084ms
+ok
+test media::tests::paths ... ok
+test media::tests::tex ... x^2 22x19
+\sqrt{2} 30x28
+\frac{a}{b} 13x40
+\int_0^1 x dx 86x53
+\sum_{i=1}^n i 35x70
+\alpha+\pi 54x14
+ok
+test more::retained_pixels ... ok
+test paint::tests::invalidate_hit_after_truncation ... ok
+test paint::tests::pinned_eviction_and_rejection ... ok
+test platform::atomic_replace ... ok
+test search::pages ... ok
+test source::reload_and_search_pin_share_quota ... ok
+test stress_tests::image_and_graphs ... pass=[6, 2, 1, 1], fallback=[1, 1, 0, 0]
+ok
+test stress_tests::thresholds ... bytes=15999999 tier=1 blocks=24900 toc=2075 index_capacity=697848 index_time=42.868166ms
+bytes=16000000 tier=1 blocks=24900 toc=2075 index_capacity=697848 index_time=40.128459ms
+bytes=16000001 tier=2 blocks=24900 toc=2075 index_capacity=90344 index_time=42.027084ms
+bytes=32000000 tier=2 blocks=49800 toc=4150 index_capacity=32808 index_time=83.4265ms
+bytes=64000000 tier=2 blocks=99599 toc=8300 index_capacity=48816 index_time=159.19325ms
+bytes=128000000 tier=2 blocks=199197 toc=16600 index_capacity=80824 index_time=304.58025ms
+bytes=255999999 tier=2 blocks=398393 toc=33200 index_capacity=144840 index_time=609.564708ms
+bytes=256000000 tier=2 blocks=398393 toc=33200 index_capacity=144840 index_time=610.682583ms
+bytes=256000001 tier=3 blocks=62501 toc=0 index_capacity=416 index_time=29.292µs
+ok
+
+test result: ok. 29 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.88s

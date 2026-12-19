@@ -1,4 +1,6 @@
-# FWMD 工程预览版实测报告
+# FWMD 工程预览版初版实测报告
+
+本文对应[首次公开提交 507397f](https://github.com/dycx/FWMD/tree/507397f67f88b2bbcc7c601ce442773ec4374533)。当前程序、校验值、三轮优化及剩余问题见[阶段 3 优化实测](OPTIMIZATION.md)。
 
 **结论**　阶段 2 的语料与验收契约已落地。M1 至 M4 均有 macOS 编译运行记录，Windows x64 的静态 CRT 交叉链接及导入表检查成功。尚未通过完整 Windows 发布验收，尤其缺少 Windows 10/11 实机的 WMI 数据、冷启动、实际呈现帧率与高 DPI 跨屏结果。本文保留未完成项。
 
@@ -57,7 +59,7 @@ M1 仅纯文本与分页，M2 带 Markdown 样式与代码高亮，二者未集�
 
 ## Windows 制品
 
-[FWMD.exe](../dist/FWMD.exe) 为 13,831,168 字节，SHA-256 为 `f9928a9110a0252ba8730aa7ff679c348420b71fcc86c0b3b70584bd7b973351`。Windows SDK 10.0.26100，静态 MSVC CRT 14.44，Release x86_64-pc-windows-msvc。已验证 [交叉构建](evidence/final-cross.log)、[PE 头和导入表](evidence/pe.txt)、[四项资源](evidence/resources.log)。导入 12 个 Windows 系统库，延迟导入目录为空。未发现额外 CRT、浏览器、脚本或 GPU 运行库的静态导入。未在 Windows 执行程序或 PowerShell 采样器。
+[初版 FWMD.exe](https://github.com/dycx/FWMD/blob/507397f67f88b2bbcc7c601ce442773ec4374533/dist/FWMD.exe) 为 13,831,168 字节，SHA-256 为 `f9928a9110a0252ba8730aa7ff679c348420b71fcc86c0b3b70584bd7b973351`。Windows SDK 10.0.26100，静态 MSVC CRT 14.44，Release x86_64-pc-windows-msvc。已验证 [交叉构建](evidence/final-cross.log)、[PE 头和导入表](evidence/pe.txt)、[四项资源](evidence/resources.log)。导入 12 个 Windows 系统库，延迟导入目录为空。未发现额外 CRT、浏览器、脚本或 GPU 运行库的静态导入。未在 Windows 执行程序或 PowerShell 采样器。
 
 ## 尚未关闭的验收项
 

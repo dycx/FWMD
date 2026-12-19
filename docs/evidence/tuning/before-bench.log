@@ -1,0 +1,13 @@
+ 11139920 ./target/release/fwmd
+first_ms=86.29 rows=0 tabs=0
+peak_rss=83836928 bytes
+frames=1 p50_work_us=2763 p95_work_us=2763 p99_work_us=2763 max_us=2763 cache=39930 total_ms=86
+first_ms=124.48 rows=19 tabs=1
+peak_rss=124796928 bytes
+frames=121 p50_work_us=2202 p95_work_us=2592 p99_work_us=2673 max_us=4772 cache=3142366 total_ms=359
+first_ms=85.58 rows=18142 tabs=1
+peak_rss=131923968 bytes
+frames=121 p50_work_us=2247 p95_work_us=2417 p99_work_us=2543 max_us=2901 cache=628360 total_ms=341
+first_ms=119.19 rows=18142 tabs=20
+peak_rss=133595136 bytes
+frames=140 p50_work_us=2192 p95_work_us=3371 p99_work_us=3614 max_us=3673 cache=109209 total_ms=569

@@ -32,6 +32,7 @@ struct Slot {
     h: i32,
     job: Job,
 }
+#[derive(Default)]
 pub struct Row {
     slots: Vec<Slot>,
     glyphs: Vec<Mark>,
@@ -45,6 +46,7 @@ pub struct Row {
 struct Flow<'a> {
     fonts: &'a mut Fonts,
     r: Row,
+    destinations: usize,
     size: i32,
     x: i32,
     y: i32,
@@ -57,7 +59,10 @@ struct Flow<'a> {
 }
 impl Flow<'_> {
     fn media(&mut self, kind: u8, text: &str, path: &std::path::Path) -> bool {
-        if self.r.slots.len() >= 32 {
+        if self.r.slots.len() >= 32
+            || text.len() > 8192
+            || (kind == media::IMAGE && path.as_os_str().len() > 4096)
+        {
             return false;
         }
         let job = Job {
@@ -74,7 +79,7 @@ impl Flow<'_> {
         };
         let inline = kind == media::INLINE;
         let (w, h) = match self.fonts.cache.get::<Option<Pic>>(Key::Media(job.key())) {
-            Some(pic) => match pic.as_ref() {
+            Some(pic) => match &**pic {
                 Some(pic) => (pic.w, pic.h),
                 None => return false,
             },
@@ -174,18 +179,8 @@ impl Flow<'_> {
         let mut off = self.at;
         while !rest.is_empty() {
             let first = rest.chars().next().unwrap();
-            let (n, color) = if comment || rest.starts_with("/*") {
-                let n = rest.find("*/").map(|i| i + 2);
-                comment = n.is_none();
-                (n.unwrap_or(rest.len()), 3)
-            } else if rest.starts_with("//") || rest.starts_with('#') || rest.starts_with("-- ") {
-                (rest.find('\n').unwrap_or(rest.len()), 3)
-            } else if first == '"' || first == '\'' || first == '\x60' {
-                let n = rest[1..]
-                    .find([first, '\n'])
-                    .map(|n| n + 2)
-                    .unwrap_or(rest.len());
-                (n, 7)
+            let (n, color) = if let Some(v) = literal(rest, &mut comment) {
+                v
             } else if first.is_alphanumeric() || first == '_' {
                 let n = rest
                     .find(|c: char| !c.is_alphanumeric() && c != '_')
@@ -215,6 +210,15 @@ impl Flow<'_> {
         }
     }
     fn markdown(&mut self, t: &str, doc: &mut Doc) {
+        self.markdown_part(t, doc, 0..t.len(), None)
+    }
+    fn markdown_part(
+        &mut self,
+        t: &str,
+        doc: &mut Doc,
+        clip: std::ops::Range<usize>,
+        mut ordinal: Option<u64>,
+    ) {
         let opts = OPTIONS;
         let refs = &mut doc.refs;
         let cb = |b: BrokenLink<'_>| {
@@ -222,11 +226,17 @@ impl Flow<'_> {
         };
         let parser = Parser::new_with_broken_link_callback(t, opts, Some(cb));
         let mut link = None;
+
         let mut list = Vec::new();
         let mut item = false;
         let mut img = false;
         for (e, p) in parser.into_offset_iter() {
-            self.at = p.start as u16;
+            // Tag open and close events refer to the entire container. Keep
+            // both even when its opening delimiter belongs to the previous row.
+            if p.end <= clip.start || p.start >= clip.end {
+                continue;
+            }
+            self.at = p.start.saturating_sub(clip.start) as u16;
             match e {
                 E::Start(T::Strong) => self.style |= 1,
                 E::End(End::Strong) => self.style &= !1,
@@ -236,11 +246,27 @@ impl Flow<'_> {
                 E::End(End::Strikethrough) => self.style &= !8,
                 E::Start(T::Link { dest_url, .. }) => {
                     self.color = 5;
-                    link = Some((self.x, self.y, dest_url.into_string()));
+                    link = Some((self.r.glyphs.len(), dest_url.into_string()));
                 }
                 E::End(End::Link) => {
-                    if let Some((x, y, s)) = link.take() {
-                        self.r.links.push((x, y, self.x, s))
+                    if let Some((start, s)) = link.take() {
+                        let mut glyphs = &self.r.glyphs[start..];
+                        while let Some(first) = glyphs.first() {
+                            if self.destinations + s.len() > 256 * 1024
+                                || self.r.links.len() >= 4096
+                            {
+                                break;
+                            }
+                            let n = glyphs.iter().take_while(|g| g.y == first.y).count();
+                            let right = if n == glyphs.len() {
+                                self.x
+                            } else {
+                                self.right
+                            };
+                            self.r.links.push((first.x, first.y, right, s.clone()));
+                            self.destinations += s.len();
+                            glyphs = &glyphs[n..];
+                        }
                     }
                     self.color = 2
                 }
@@ -259,7 +285,11 @@ impl Flow<'_> {
                     self.left = self.size;
                     self.x = self.left
                 }
-                E::Start(T::List(n)) => list.push(n),
+                E::Start(T::List(n)) => list.push(if list.is_empty() {
+                    ordinal.take().or(n)
+                } else {
+                    n
+                }),
                 E::End(End::List(_)) => {
                     list.pop();
                 }
@@ -291,14 +321,44 @@ impl Flow<'_> {
                     self.x += self.size / 3;
                 }
                 E::InlineHtml(s) | E::Html(s) | E::Text(s) if !img => {
-                    self.text(&s, self.color, self.style)
+                    if t.get(p.clone()) == Some(&*s) {
+                        self.text(
+                            &t[p.start.max(clip.start)..p.end.min(clip.end)],
+                            self.color,
+                            self.style,
+                        )
+                    } else if p.start >= clip.start {
+                        // Entity expansion and backslash escapes are indivisible.
+                        self.text(&s, self.color, self.style)
+                    }
                 }
                 E::FootnoteReference(s) => self.text(&format!("[{s}]"), 11, 1),
                 E::SoftBreak => self.text(" ", self.color, 0),
                 E::HardBreak => self.nl(),
                 E::Code(s) => {
                     self.x += 3;
-                    self.text(&s, 8, 2 | 16);
+                    let raw = &t[p.clone()];
+                    let ticks = raw.bytes().take_while(|&v| v == 96).count();
+                    let body = &raw[ticks..raw.len().saturating_sub(ticks).max(ticks)];
+                    let padding = usize::from(
+                        body.starts_with(' ')
+                            && body.ends_with(' ')
+                            && body.len() > s.len()
+                            && body.trim().len() > 0,
+                    );
+                    let offset = p.start + ticks + padding;
+                    let end = p.end.saturating_sub(ticks + padding);
+                    self.at = offset.saturating_sub(clip.start) as u16;
+                    if p.start >= clip.start && p.end <= clip.end {
+                        self.text(&s, 8, 2 | 16)
+                    } else if offset.max(clip.start) < end.min(clip.end) {
+                        let part = &t[offset.max(clip.start)..end.min(clip.end)];
+                        self.text(
+                            &part.replace("\r\n", " ").replace(['\r', '\n'], " "),
+                            8,
+                            2 | 16,
+                        );
+                    }
                     self.x += 3;
                 }
                 E::DisplayMath(s) => {
@@ -336,19 +396,29 @@ fn cells(t: &str) -> Vec<&str> {
 }
 fn pad(mask: u32, left: bool) -> String {
     let mut s = String::new();
-    let markers = ["**", "*", "~~", "\x60", "__", "_"];
+    let ticks = "\x60".repeat(((mask & 65535) >> 6) as usize);
+    let markers = ["**", "*", "~~", "", "__", "_"];
+    if !left {
+        s.push_str(&ticks)
+    }
     for i in 0..6 {
         let k = if left { i } else { 5 - i };
         if mask & (1 << k) != 0 {
             s.push_str(markers[k])
         }
     }
+    if left {
+        s.push_str(&ticks)
+    }
     s
 }
-pub fn row(doc: &mut Doc, i: usize, fonts: &mut Fonts, size: i32, width: i32) -> Rc<Row> {
+pub fn row(doc: &mut Doc, i: usize, fonts: &mut Fonts, size: i32, width: i32) -> Rc<Entry<Row>> {
     if let Some(r) = fonts.cache.get(Key::Row(i)) {
         return r;
     }
+    let Ok(_work) = crate::budget::WORK.take(4 << 20) else {
+        return Rc::default();
+    };
     let (pos, b) = doc.block(i);
     let mut bytes = fonts
         .cache
@@ -393,6 +463,7 @@ pub fn row(doc: &mut Doc, i: usize, fonts: &mut Fonts, size: i32, width: i32) ->
         fonts,
         r,
         size: sz,
+        destinations: 0,
         x: 0,
         y: if head { size / 2 } else { size / 4 },
         left: 0,
@@ -483,14 +554,42 @@ pub fn row(doc: &mut Doc, i: usize, fonts: &mut Fonts, size: i32, width: i32) ->
             }
             f.y = max_y;
         }
+        ORDERED => f.markdown_part(t, doc, 0..t.len(), Some(b.aux as u64)),
         SLICE => {
-            let prefix = pad(b.aux, true);
-            let suffix = pad(b.aux >> 8, false);
-            let combined = format!("{prefix}{t}{suffix}");
-            f.markdown(&combined, doc);
-            for m in &mut f.r.glyphs {
-                m.at = m.at.saturating_sub(prefix.len() as u16)
+            // Up to one adjoining slice each side. Decode an event only once
+            // for this viewport and clip glyphs to the original byte range.
+            let prev = i
+                .checked_sub(1)
+                .map(|j| doc.rows.get(j))
+                .filter(|p| p.kind == SLICE && p.at + p.len == b.at);
+            let next = doc.rows.get(i + 1);
+            let next = (next.kind == SLICE && b.at + b.len == next.at).then_some(next);
+            let left = prev.unwrap_or(b);
+            let right = next.unwrap_or(b);
+            let mut combined = pad(left.aux & 65535, true);
+            if let Some(p) = prev {
+                let bytes = f
+                    .fonts
+                    .cache
+                    .bytes(&doc.src, p.at as u64, p.len as usize)
+                    .unwrap_or_default();
+                combined.push_str(&String::from_utf8_lossy(&bytes));
             }
+            let start = combined.len();
+            combined.push_str(&text);
+            let end = combined.len();
+            if let Some(p) = next {
+                let bytes = f
+                    .fonts
+                    .cache
+                    .bytes(&doc.src, p.at as u64, p.len as usize)
+                    .unwrap_or_default();
+                combined.push_str(&String::from_utf8_lossy(&bytes));
+            }
+            let trimmed = combined.trim_end_matches(['\r', '\n']).len();
+            combined.truncate(trimmed);
+            combined.push_str(&pad(right.aux >> 16, false));
+            f.markdown_part(&combined, doc, start..end.min(trimmed), None);
         }
         FOOT => {
             if let Some((label, body)) = t.split_once("]:") {
@@ -515,7 +614,7 @@ pub fn row(doc: &mut Doc, i: usize, fonts: &mut Fonts, size: i32, width: i32) ->
         + r.links.capacity() * 64
         + r.links.iter().map(|a| a.3.capacity()).sum::<usize>();
     doc.measured(i, r.h, size);
-    fonts.cache.put(Key::Row(i), r, n)
+    fonts.cache.put(Key::Row(i), r, n).unwrap_or_default()
 }
 impl Row {
     pub fn has_media(&self) -> bool {
@@ -595,7 +694,7 @@ pub fn paint(
         }
         let key = slot.job.key();
         if let Some(p) = c.fonts.cache.get::<Option<Pic>>(Key::Media(key)) {
-            if let Some(p) = p.as_ref() {
+            if let Some(p) = &**p {
                 for j in (c.top - sy).max(0)..p.h.min(c.bottom - sy) {
                     for i in 0.max(-sx)..p.w.min(c.w - sx) {
                         let o = ((j * p.w + i) * 4) as usize;
@@ -684,8 +783,145 @@ mod regressions {
         f.write_all(t.as_bytes()).unwrap();
         Doc::new(Source::open(f.path()).unwrap(), || false).unwrap()
     }
+    fn visible(r: &Row) -> String {
+        r.glyphs.iter().map(|m| m.ch).collect()
+    }
+    #[test]
+    fn wrapped_link_click_targets() {
+        let _session = crate::budget::reader_session();
+        let mut d = indexed(&format!("[{}](#ok)", "分行".repeat(80)));
+        let mut f = Fonts::new();
+        let r = row(&mut d, 0, &mut f, 16, 80);
+        assert!(r.links.len() > 5);
+        assert!(
+            r.links
+                .iter()
+                .all(|(l, _, r, s)| l < r && *r <= 80 && s == "#ok")
+        );
+    }
+    #[test]
+    fn paged_reverse_and_eviction() {
+        let _session = crate::budget::reader_session();
+        use std::io::{Seek, SeekFrom, Write};
+        let mut file = tempfile::NamedTempFile::new().unwrap();
+        let cuts = [65536u64, 256000, 32 * 65536, 64 * 65536, 128 * 65536];
+        for offset in cuts {
+            file.seek(SeekFrom::Start(offset - 8192 - 4)).unwrap();
+            write!(file, "\r\n\r\n{}[甲乙丙][page]\r\n\r\n", "a".repeat(8188)).unwrap();
+        }
+        file.seek(SeekFrom::Start(16_000_000)).unwrap();
+        file.write_all(b"\r\n\r\n[page]:\r\n  <remote.md>\r\n\r\n[page]: /late\r\n")
+            .unwrap();
+        file.flush().unwrap();
+        let mut d = Doc::new(Source::open(file.path()).unwrap(), || false).unwrap();
+        assert_eq!(d.src.stamp.tier(), 2);
+        let mut f = Fonts::new();
+        for cut in cuts.into_iter().rev().chain(cuts) {
+            f.cache.reset(false);
+            let i = d.locate(cut);
+            let b = row(&mut d, i, &mut f, 16, 750);
+            let a = row(&mut d, i - 1, &mut f, 16, 750);
+            assert_eq!(a.links[0].3, "remote.md");
+            assert!(a.links[0].0 < a.links[0].2);
+            assert_eq!(b.links[0].3, "remote.md");
+            assert_eq!(visible(&b), "乙丙");
+            assert_eq!(b.glyphs[0].at, 0);
+            assert!(visible(&a).ends_with("a甲"));
+            assert!(d.index_bytes() < 1_000_000);
+        }
+    }
+    #[test]
+    fn long_code_span_double_ticks() {
+        let _session = crate::budget::reader_session();
+        let mut d = indexed(&format!(
+            "before \x60\x60{}end\x60\x60 outside",
+            "代码\x60x\n".repeat(3000)
+        ));
+        let mut f = Fonts::new();
+        for i in [d.total - 1, d.total / 2, 0] {
+            let r = row(&mut d, i, &mut f, 16, 750);
+            let inside = if i == d.total - 1 { 'n' } else { '码' };
+            assert!(
+                r.glyphs.iter().any(|g| g.ch == inside && g.style & 2 != 0),
+                "slice {i}"
+            );
+            assert!(
+                r.glyphs
+                    .iter()
+                    .filter(|g| g.ch == 'o')
+                    .all(|g| g.style & 2 == 0)
+            );
+        }
+    }
+    #[test]
+    fn link_split_inside_label_and_definition() {
+        let _session = crate::budget::reader_session();
+        let text = format!(
+            "{}[甲乙丙][shared]。\n\n[shared]:\n  <doc.md> \"title\"\n\n[shared]: duplicate\n",
+            "a".repeat(8188)
+        );
+        let mut doc = indexed(&text);
+        let mut fonts = Fonts::new();
+        for i in [1, 0] {
+            let r = row(&mut doc, i, &mut fonts, 16, 750);
+            assert_eq!(r.links.first().map(|l| l.3.as_str()), Some("doc.md"));
+            assert!(!visible(&r).contains(['[', ']']));
+            assert!(
+                r.glyphs
+                    .iter()
+                    .filter(|g| "甲乙丙".contains(g.ch))
+                    .all(|m| m.color == 5)
+            )
+        }
+        assert_eq!(doc.total, 2);
+    }
+    #[test]
+    fn split_strong_opener_and_code_run() {
+        let _session = crate::budget::reader_session();
+        for (left, right, style) in [("**", "**", 1), ("\x60\x60", "\x60\x60", 2)] {
+            let text = format!("{}{}示例{} End", "a".repeat(8191), left, right);
+            let mut d = indexed(&text);
+            let mut f = Fonts::new();
+            let a = row(&mut d, 0, &mut f, 16, 750);
+            let b = row(&mut d, 1, &mut f, 16, 750);
+            assert_eq!(
+                visible(&a) + &visible(&b),
+                format!("{}示例 End", "a".repeat(8191))
+            );
+            assert!(b.glyphs.iter().find(|m| m.ch == '示').unwrap().style & style != 0);
+            assert!(b.glyphs.iter().find(|m| m.ch == 'E').unwrap().style & style == 0);
+        }
+    }
+    #[test]
+    fn continuation_is_not_a_new_line() {
+        let _session = crate::budget::reader_session();
+        for tail in ["# fake", "---", "~~~", "[x]: fake"] {
+            let mut d = indexed(&format!("{}{tail}\n\n# Real\n", "x".repeat(8192)));
+            assert_eq!(d.toc.n, 1, "{tail}");
+            assert_eq!(d.title(0).1, "Real");
+            assert_eq!(d.refs.n, 0)
+        }
+    }
+    #[test]
+    fn list_ordinal_continues() {
+        let _session = crate::budget::reader_session();
+        let mut d = indexed(&format!("42. item\n{}", "1. item\n".repeat(140)));
+        let mut f = Fonts::new();
+        let r = row(&mut d, 1, &mut f, 16, 750);
+        assert!(visible(&r).starts_with("50. "));
+    }
+    #[test]
+    fn comment_markers_in_literals() {
+        let _session = crate::budget::reader_session();
+        let mut d = indexed(&format!(
+            "~~~rust\nlet a = \"/*\";\n// /*\n{}~~~\n",
+            "let b = 1;\n".repeat(600)
+        ));
+        assert_eq!(d.rows.get(1).kind, CONT)
+    }
     #[test]
     fn giant_emphasis() {
+        let _session = crate::budget::reader_session();
         let mut d = indexed(&format!("**{}end**", "continuation abc\n".repeat(10000)));
         let mut fonts = Fonts::new();
         for i in [0, d.total / 2, d.total - 1] {
@@ -705,6 +941,7 @@ mod regressions {
     #[test]
     #[ignore]
     fn upstream() {
+        let _session = crate::budget::reader_session();
         let base = std::path::PathBuf::from(
             std::env::var_os("CARGO_HOME")
                 .unwrap_or_else(|| format!("{}/.cargo", std::env::var("HOME").unwrap()).into()),

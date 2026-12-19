@@ -5,7 +5,7 @@ mkdir -p runs
 probe() {
   name=$1
   shift
-  ./target/release/fwmd --stress "$@" >"runs/$name.log" &
+  "${FWMD_BIN:-./target/release/fwmd}" --stress "$@" >"runs/$name.log" &
   pid=$!
   while kill -0 "$pid" 2>/dev/null; do
     ps -o pid=,rss=,etime= -p "$pid" || break
@@ -21,6 +21,6 @@ for count in 5 10 20; do
     set -- "$@" "$(printf 'corpus/mixed-%02d.md' "$k")"
     k=$((k+1))
   done
-  probe "final-$count" "$@"
+  probe "${FWMD_RUN:-final}-$count" "$@"
 done
-probe final-scroll corpus/mixed-01.md
+probe "${FWMD_RUN:-final}-scroll" corpus/mixed-01.md

@@ -1,0 +1,18 @@
+   Compiling fwmd v0.1.0 (.)
+    Finished `release` profile [optimized] target(s) in 5.90s
+   Compiling fwmd v0.1.0 (.)
+    Finished `release` profile [optimized] target(s) in 5.45s
+  Name: advapi32.dll
+  Name: api-ms-win-core-synch-l1-2-0.dll
+  Name: bcryptprimitives.dll
+  Name: dwmapi.dll
+  Name: gdi32.dll
+  Name: imm32.dll
+  Name: KERNEL32.dll
+  Name: ntdll.dll
+  Name: ole32.dll
+  Name: shell32.dll
+  Name: user32.dll
+  Name: uxtheme.dll
+ 14249472 dist/FWMD.exe
+6963bf09501b2aacbc282f534974c503393708fff0486bcb1d877cb2b72113e8  dist/FWMD.exe

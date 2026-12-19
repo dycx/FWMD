@@ -1,4 +1,5 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+mod budget;
 mod index;
 mod layout;
 mod media;
@@ -259,6 +260,7 @@ impl Reader {
             top += c.u(30)
         }
         self.hit.clear();
+        let mut link_bytes = 0;
         let aside = if self.toc && w >= c.u(640) {
             c.u(self.aside)
         } else {
@@ -352,6 +354,9 @@ impl Reader {
         while i < doc.total && y < h {
             let r = layout::row(doc, i, c.fonts, size, width);
             {
+                if r.h == 0 {
+                    break;
+                }
                 if i == self.first && i + 1 == doc.total && self.delta >= r.h {
                     self.delta = (r.h - size * 2).max(0);
                     y = top - self.delta
@@ -370,7 +375,7 @@ impl Reader {
                         None
                     },
                 );
-                if r.kind == structure::CODE {
+                if r.kind == structure::CODE && self.hit.len() < 4096 {
                     self.hit.push((
                         x + width - size * 4,
                         y,
@@ -380,6 +385,10 @@ impl Reader {
                     ))
                 }
                 for (a, b, z, url) in &r.links {
+                    if self.hit.len() >= 4096 || link_bytes + url.len() > 256 * 1024 {
+                        break;
+                    }
+                    link_bytes += url.len();
                     self.hit
                         .push((x + a, y + b, x + z, y + b + size * 2, url.clone()))
                 }
@@ -401,7 +410,7 @@ impl Reader {
 }
 type Request = (u64, PathBuf);
 enum Msg {
-    Changed(Vec<PathBuf>),
+    Changed(Arc<Mutex<Vec<PathBuf>>>),
     Found(u64, search::Hits),
     Picture(media::Reply),
     Idle,
@@ -417,8 +426,13 @@ struct App {
     proxy: EventLoopProxy<Msg>,
     worker: Option<media::Worker>,
     r: Reader,
+    // Core Animation retains the submitted layer until a scene change.
+    #[cfg(target_os = "macos")]
+    presented: Option<(PhysicalSize<u32>, u64, bool)>,
     window: Option<Arc<Window>>,
     surface: Option<Surface<Arc<Window>, Arc<Window>>>,
+    #[cfg(windows)]
+    dib_size: Option<PhysicalSize<u32>>,
     mouse: (i32, i32),
     mods: ModifiersState,
     generation: Arc<AtomicU64>,
@@ -458,8 +472,12 @@ impl App {
             proxy,
             worker: None,
             r: Reader::default(),
+            #[cfg(target_os = "macos")]
+            presented: None,
             window: None,
             surface: None,
+            #[cfg(windows)]
+            dib_size: None,
             mouse: (0, 0),
             mods: ModifiersState::empty(),
             generation,
@@ -517,29 +535,22 @@ impl App {
                 .unwrap_or_default()
                 .to_string_lossy()
                 .into_owned();
-            focus = Some(self.r.tabs.len());
+            // Include future query growth and the watcher copies of paths.
+            let cost = |p: &PathBuf, n: &String| p.capacity() * 6 + n.capacity() + 2560;
             if self.r.tabs.len() >= 256
                 || self
                     .r
                     .tabs
                     .iter()
-                    .map(|t| {
-                        t.path.capacity()
-                            + t.name.capacity()
-                            + t.sample.capacity()
-                            + t.query.capacity()
-                            + 256
-                    })
+                    .map(|t| cost(&t.path, &t.name))
                     .sum::<usize>()
-                    + path.capacity()
-                    + name.capacity()
-                    + 8192
-                    > 750000
+                    + cost(&path, &name)
+                    > 512 * 1024
             {
-                focus = None;
                 self.r.status = "页签元数据预算已满".into();
                 break;
             }
+            focus = Some(self.r.tabs.len());
             self.r.tabs.push(Tab {
                 path,
                 name,
@@ -732,6 +743,8 @@ impl ApplicationHandler<Msg> for App {
         if self.idle_probe {
             let stop = self.started + std::time::Duration::from_secs(32);
             if Instant::now() >= stop {
+                sample("idle");
+                budget::report();
                 l.exit()
             } else {
                 l.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(stop))
@@ -751,15 +764,22 @@ impl ApplicationHandler<Msg> for App {
             )
             .unwrap(),
         );
+        sample("window");
         let ctx = Context::new(w.clone()).unwrap();
         self.surface = Some(Surface::new(&ctx, w.clone()).unwrap());
         self.window = Some(w.clone());
+        sample("surface");
         w.request_redraw();
     }
     fn user_event(&mut self, _: &ActiveEventLoop, e: Msg) {
+        #[cfg(target_os = "macos")]
+        {
+            self.presented = None;
+        }
         self.r.scroll = 0;
         match e {
-            Msg::Changed(files) => {
+            Msg::Changed(pending) => {
+                let files = std::mem::take(&mut *pending.lock().unwrap());
                 let mut reload = false;
                 for (i, t) in self.r.tabs.iter_mut().enumerate() {
                     if files
@@ -774,6 +794,9 @@ impl ApplicationHandler<Msg> for App {
                 }
                 if reload {
                     self.r.save();
+                    if let Some(s) = &self.search {
+                        s.send(None)
+                    }
                     let t = &self.r.tabs[self.r.active];
                     let id = self.generation.fetch_add(1, Ordering::AcqRel) + 1;
                     *self.request.lock().unwrap() = Some((id, t.path.clone()));
@@ -881,7 +904,16 @@ impl ApplicationHandler<Msg> for App {
         }
         match e {
             WindowEvent::CloseRequested => return l.exit(),
-            WindowEvent::Resized(_) => self.r.reset(),
+            WindowEvent::Resized(_) => {
+                #[cfg(target_os = "macos")]
+                if self
+                    .presented
+                    .is_some_and(|(last, scale, _)| last == sz && scale == dpi.to_bits())
+                {
+                    return;
+                }
+                self.r.reset()
+            }
             WindowEvent::DroppedFile(p) => self.open(vec![p]),
             WindowEvent::ModifiersChanged(m) => {
                 self.mods = m.state();
@@ -919,6 +951,10 @@ impl ApplicationHandler<Msg> for App {
                             self.go(1)
                         } else if x > w - 115 {
                             self.go(-1)
+                        }
+                        #[cfg(target_os = "macos")]
+                        {
+                            self.presented = None;
                         }
                         win.request_redraw();
                         return;
@@ -971,7 +1007,9 @@ impl ApplicationHandler<Msg> for App {
                 }) {
                     if let Some(doc) = &mut self.r.doc {
                         if let Some(i) = url.strip_prefix("\0code:").and_then(|v| v.parse().ok()) {
-                            if let Some(t) = doc.code(i) {
+                            if let Ok(_copy) = budget::WORK.take(16 << 20)
+                                && let Some(t) = doc.code(i)
+                            {
                                 platform::copy(&t)
                             }
                         } else if let Some(name) = url.strip_prefix('#') {
@@ -1024,10 +1062,33 @@ impl ApplicationHandler<Msg> for App {
                 self.key(event.logical_key)
             }
             WindowEvent::RedrawRequested => {
-                if sz.width == 0 || sz.height == 0 {
+                if sz.width == 0 || sz.height == 0 || !budget::frame(sz.width, sz.height) {
                     return;
                 }
                 let start = Instant::now();
+                let dark = platform::dark(&win);
+                #[cfg(target_os = "macos")]
+                let scene = (sz, dpi.to_bits(), dark);
+                #[cfg(target_os = "macos")]
+                if self.bench.is_none() && self.presented == Some(scene) {
+                    sample("retained");
+                    return;
+                }
+                // Win32 softbuffer::resize constructs the replacement DIB
+                // before dropping the previous one. Release it first instead.
+                #[cfg(windows)]
+                if self.dib_size.is_some_and(|old| old != sz) || self.surface.is_none() {
+                    drop(self.surface.take());
+                    self.dib_size = None;
+                    self.r.scroll = 0;
+                    let Ok(ctx) = Context::new(win.clone()) else {
+                        return;
+                    };
+                    let Ok(surface) = Surface::new(&ctx, win.clone()) else {
+                        return;
+                    };
+                    self.surface = Some(surface);
+                }
                 let surface = self.surface.as_mut().unwrap();
                 if surface
                     .resize(sz.width.try_into().unwrap(), sz.height.try_into().unwrap())
@@ -1035,31 +1096,40 @@ impl ApplicationHandler<Msg> for App {
                 {
                     return;
                 }
+                #[cfg(windows)]
+                {
+                    self.dib_size = Some(sz);
+                }
                 let Ok(mut b) = surface.buffer_mut() else {
                     return;
                 };
+                sample("begin-frame");
                 if b.age() != 1 {
                     self.r.scroll = 0
                 }
                 let damage = self.r.scroll != 0 && self.r.doc.is_some();
-                self.r.draw(
-                    &mut b,
-                    sz.width as i32,
-                    sz.height as i32,
-                    dpi,
-                    platform::dark(&win),
-                );
+                self.r
+                    .draw(&mut b, sz.width as i32, sz.height as i32, dpi, dark);
+                sample("drawn");
                 let top = (39. * dpi).round() as u32;
-                if damage && sz.height > top {
-                    let _ = b.present_with_damage(&[softbuffer::Rect {
+                let result = if damage && sz.height > top {
+                    b.present_with_damage(&[softbuffer::Rect {
                         x: 0,
                         y: top,
                         width: sz.width.try_into().unwrap(),
                         height: (sz.height - top).try_into().unwrap(),
-                    }]);
+                    }])
                 } else {
-                    let _ = b.present();
+                    b.present()
+                };
+                if result.is_err() {
+                    return;
                 }
+                #[cfg(target_os = "macos")]
+                {
+                    self.presented = Some(scene);
+                }
+                sample("presented");
                 let jobs = std::mem::take(&mut self.r.fonts.jobs);
                 if self.worker.is_some() || !jobs.is_empty() {
                     self.worker
@@ -1070,6 +1140,10 @@ impl ApplicationHandler<Msg> for App {
                 return;
             }
             _ => return,
+        }
+        #[cfg(target_os = "macos")]
+        {
+            self.presented = None;
         }
         win.request_redraw();
     }
@@ -1114,11 +1188,14 @@ impl App {
                     let mut u: libc::rusage = unsafe { std::mem::zeroed() };
                     unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut u) };
                     println!(
-                        "leg={} peak={} used={} first={}",
+                        "leg={} peak={} used={} first={} charged={} pages_bytes={} evictions={}",
                         f / 1000,
                         u.ru_maxrss,
                         self.r.fonts.cache.used,
-                        self.r.first
+                        self.r.first,
+                        budget::CACHE.live(),
+                        budget::PAGES.live(),
+                        self.r.fonts.cache.evictions
                     );
                 }
             }
@@ -1140,6 +1217,12 @@ impl App {
             self.bench = Some((0, k + 1));
         } else {
             self.frames.sort_unstable();
+            budget::report();
+            println!(
+                "evictions={} cache_live={}",
+                self.r.fonts.cache.evictions,
+                budget::CACHE.live()
+            );
             #[cfg(unix)]
             {
                 let mut u: libc::rusage = unsafe { std::mem::zeroed() };
@@ -1163,9 +1246,45 @@ impl App {
         self.window.as_ref().unwrap().request_redraw();
     }
 }
+#[cfg(target_os = "macos")]
+fn sample(stage: &str) {
+    if !PROBE.load(Ordering::Relaxed) {
+        return;
+    }
+    // proc_pid_rusage writes exactly the requested version of rusage_info.
+    let mut info = std::mem::MaybeUninit::<libc::rusage_info_v2>::uninit();
+    unsafe {
+        if libc::proc_pid_rusage(
+            libc::getpid(),
+            libc::RUSAGE_INFO_V2,
+            info.as_mut_ptr().cast(),
+        ) == 0
+        {
+            let v = info.assume_init();
+            eprintln!(
+                "stage={stage} resident={} footprint={}",
+                v.ri_resident_size, v.ri_phys_footprint
+            );
+        }
+    }
+}
+#[cfg(not(target_os = "macos"))]
+fn sample(_: &str) {}
+#[cfg(target_os = "macos")]
+static PROBE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 fn main() {
+    #[cfg(target_os = "macos")]
+    PROBE.store(
+        std::env::args_os().any(|v| v == "--idle-probe"),
+        Ordering::Relaxed,
+    );
+    sample("main");
     let ev = EventLoop::<Msg>::with_user_event().build().unwrap();
+    sample("event-loop");
+    let _queues = budget::QUEUES.take(budget::M).unwrap();
+    let _drawing = budget::DRAW.take(budget::M).unwrap();
     let mut app = App::new(ev.create_proxy());
+    sample("reader");
     let mut files = vec![];
     for arg in std::env::args_os().skip(1) {
         if arg == "--idle-probe" {
@@ -1194,6 +1313,7 @@ mod checks {
     }
     #[test]
     fn context() {
+        let _session = crate::budget::reader_session();
         let mut d=doc(format!("# Heading\n\n[ref][Z]\n\n~~~rust\n/*\n{}\n*/\n~~~\n\nA|B\n---|---\nx|y\nx|z\n\n[z]: /ok\n","## not a heading\n".repeat(2000)).as_bytes());
         assert_eq!(d.toc.n, 1);
         assert_eq!(d.title(0).1, "Heading");
@@ -1210,6 +1330,7 @@ mod checks {
     }
     #[test]
     fn utf8_split() {
+        let _session = crate::budget::reader_session();
         let t = "文".repeat(100000);
         let mut d = doc(t.as_bytes());
         let mut n = 0;
@@ -1237,6 +1358,7 @@ mod checks {
     }
     #[test]
     fn bounded() {
+        let _session = crate::budget::reader_session();
         let mut c = Cache::new();
         for i in 0..500 {
             c.put(paint::Key::Page(i), vec![0u8; 65536], 65536);
@@ -1246,6 +1368,7 @@ mod checks {
     #[test]
     #[ignore]
     fn snapshot() {
+        let _session = crate::budget::reader_session();
         let mut r = Reader::default();
         let path = PathBuf::from("corpus/mixed-01.md").canonicalize().unwrap();
         r.doc = Some(Doc::new(Source::open(&path).unwrap(), || false).unwrap());
@@ -1298,6 +1421,7 @@ mod stress_tests {
     #[test]
     #[ignore]
     fn thresholds() {
+        let _session = crate::budget::reader_session();
         for len in [
             15999999, 16000000, 16000001, 32000000, 64000000, 128000000, 255999999, 256000000,
             256000001,
@@ -1336,6 +1460,7 @@ mod stress_tests {
     #[test]
     #[ignore]
     fn image_and_graphs() {
+        let _session = crate::budget::reader_session();
         let path = std::fs::canonicalize("corpus/small.md").unwrap();
         let mut doc = Doc::new(Source::open(&path).unwrap(), || false).unwrap();
         let mut fonts = Fonts::new();
@@ -1374,6 +1499,7 @@ mod more {
     use super::*;
     #[test]
     fn retained_pixels() {
+        let _session = crate::budget::reader_session();
         let mut f = tempfile::NamedTempFile::new().unwrap();
         use std::io::Write;
         for k in 0..500 {

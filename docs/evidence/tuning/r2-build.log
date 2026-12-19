@@ -1,0 +1,75 @@
+   Compiling fwmd v0.1.0 (.)
+    Finished `release` profile [optimized] target(s) in 5.96s
+   Compiling fwmd v0.1.0 (.)
+    Finished `release` profile [optimized] target(s) in 5.94s
+     Running unittests src/main.rs (target/release/build/fwmd/a07fa0fbb2078073/out/fwmd-a07fa0fbb2078073)
+
+running 20 tests
+test budget::concurrent_admission ... ok
+test checks::bounded ... ok
+test checks::context ... ok
+test checks::snapshot ... ok
+test checks::spill ... ok
+test checks::utf8_split ... ok
+test index::prefix ... ok
+test layout::regressions::escaped_table ... ok
+test layout::regressions::giant_emphasis ... ok
+test layout::regressions::upstream ... spec rendered=652 same_visible_text=569
+gfm_table rendered=9 same_visible_text=9
+gfm_tasklist rendered=2 same_visible_text=0
+gfm_strikethrough rendered=3 same_visible_text=3
+footnotes rendered=26 same_visible_text=1
+math rendered=47 same_visible_text=44
+regression rendered=212 same_visible_text=180
+ok
+test media::tests::graphs ... flowchart TD 135x193 1.181417ms
+sequenceDiagram 540x263 854.625µs
+stateDiagram-v2 116x123 538.541µs
+classDiagram 88x290 610.833µs
+pie title Example 467x433 2.377ms
+gantt 659x109 1.153209ms
+ok
+test media::tests::paths ... ok
+test media::tests::tex ... x^2 22x19
+\sqrt{2} 30x28
+\frac{a}{b} 13x40
+\int_0^1 x dx 86x53
+\sum_{i=1}^n i 35x70
+\alpha+\pi 54x14
+ok
+test more::retained_pixels ... ok
+test paint::tests::invalidate_hit_after_truncation ... ok
+test paint::tests::pinned_eviction_and_rejection ... ok
+test platform::atomic_replace ... ok
+test search::pages ... ok
+test stress_tests::image_and_graphs ... pass=[6, 2, 1, 1], fallback=[1, 1, 0, 0]
+ok
+test stress_tests::thresholds ... bytes=15999999 tier=1 blocks=24900 toc=2075 index_capacity=697848 index_time=56.376666ms
+bytes=16000000 tier=1 blocks=24900 toc=2075 index_capacity=697848 index_time=47.308209ms
+bytes=16000001 tier=2 blocks=24900 toc=2075 index_capacity=90344 index_time=47.697792ms
+bytes=32000000 tier=2 blocks=49800 toc=4150 index_capacity=32808 index_time=93.368083ms
+bytes=64000000 tier=2 blocks=99599 toc=8300 index_capacity=48816 index_time=189.857875ms
+bytes=128000000 tier=2 blocks=199197 toc=16600 index_capacity=80824 index_time=381.716834ms
+bytes=255999999 tier=2 blocks=398393 toc=33200 index_capacity=144840 index_time=758.237625ms
+bytes=256000000 tier=2 blocks=398393 toc=33200 index_capacity=144840 index_time=761.719959ms
+bytes=256000001 tier=3 blocks=62501 toc=0 index_capacity=416 index_time=2.855833ms
+ok
+
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.35s
+
+   Compiling fwmd v0.1.0 (.)
+    Finished `release` profile [optimized] target(s) in 5.37s
+  Name: advapi32.dll
+  Name: api-ms-win-core-synch-l1-2-0.dll
+  Name: bcryptprimitives.dll
+  Name: dwmapi.dll
+  Name: gdi32.dll
+  Name: imm32.dll
+  Name: KERNEL32.dll
+  Name: ntdll.dll
+  Name: ole32.dll
+  Name: shell32.dll
+  Name: user32.dll
+  Name: uxtheme.dll
+ 14227456 dist/FWMD.exe
+c76bc4c1574d7977af6f1ec371bce9e6abb4fe33b26f8fb5cb5ece34abb21926  dist/FWMD.exe

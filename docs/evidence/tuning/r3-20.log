@@ -1,0 +1,15 @@
+first_ms=118.01 rows=18142 tabs=20
+switch=0 elapsed_ms=118
+switch=20 elapsed_ms=415
+switch=40 elapsed_ms=704
+switch=60 elapsed_ms=990
+switch=80 elapsed_ms=1275
+switch=100 elapsed_ms=1562
+switch=120 elapsed_ms=1847
+switch=140 elapsed_ms=2133
+switch=160 elapsed_ms=2418
+switch=180 elapsed_ms=2704
+admission_peak=34499726 denied=0 rust_live=17025053 rust_peak=24440014 SOURCE=11841374 INDEX=3481600 PAGED_INDEX=0 CACHE=302481 SEARCH=0 QUEUES=1048576 DRAW=1048576 WORK=16777216 PAGES=0 frame=4096000
+evictions=0 cache_live=302384
+peak_rss=126910464 bytes
+frames=201 p50_work_us=3126 p95_work_us=3473 p99_work_us=3559 max_us=3700 cache=302384 total_ms=2989

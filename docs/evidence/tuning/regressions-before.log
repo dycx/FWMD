@@ -1,0 +1,6 @@
+test layout::regressions::comment_markers_in_literals ... FAILED
+test layout::regressions::continuation_is_not_a_new_line ... FAILED
+test layout::regressions::link_split_inside_label_and_definition ... FAILED
+test layout::regressions::list_ordinal_continues ... FAILED
+test layout::regressions::split_strong_opener_and_code_run ... FAILED
+test result: FAILED. 2 passed; 5 failed; 1 ignored; 0 measured; 17 filtered out; finished in 0.01s
