@@ -1,6 +1,6 @@
 # Windows 实测问题跟进 · R13
 
-[Windows 实机报告](VALIDATION.md)记录的是 v0.1.0。本文记录基于 `c7beeff` 的开发版修复。截图由 macOS 上的阅读器排版和光栅化代码生成，Windows 构建经过交叉编译和 PE 静态检查。新版尚未在 Windows 桌面复测。
+[Windows 实机报告](VALIDATION.md)记录的是 v0.1.0。本文记录基于 `c7beeff` 的开发版修复。第 1–4 节的截图由 macOS 上的阅读器排版和光栅化代码生成；Windows 构建经过交叉编译和 PE 静态检查。`b7cd91e` 的 Windows 桌面复测结果见[第 6 节](#6-windows-桌面复测结果2026-12-19)。
 
 ## 1. 引用里的列表与引用后的列表
 
@@ -79,8 +79,47 @@
 - 空闲 RSS 取 32 秒采样末十次的最大值。macOS RSS 不能推算 Windows 的 WorkingSetPrivate 和 PrivateBytes。帧工作时间未包含桌面合成和实际输入延迟。
 - [默认 44 项](evidence/rendering/r13-default.log)、[完整单线程 54 项](evidence/rendering/r13-suite.log)、[16 线程调度 54 项](evidence/rendering/r13-parallel.log)和[生成器 2 项](evidence/rendering/r13-generator.log)均通过。规范差异为独立的诊断计数。复现命令见[构建指南](BUILD.md)。
 
-## 5. Windows 复测重点
+## 5. Windows 复测重点（提交时计划）
+
+以下为提交时列出的复测重点，其中已覆盖的部分见第 6 节；未覆盖的部分仍保留为后续清单。
 
 1. 在 150% 缩放下打开两段最小示例和十万行样本，连续跳转到第 03419 节附近，交替拖动与快速反向滚轮。核对引用边界、项目符号、复选框和正文基线。
 2. 浅色和深色模式下检查标题栏、任务栏、Alt-Tab 和文件图标。覆盖 100%、125%、150%、200% 及跨屏 DPI 变化。
 3. 按[验收契约](ACCEPTANCE.md)重新采集可见空闲 WMI 指标与输入更新间隔。原报告中首次快速换向附近的 124.9 ms 间隔仍无法解释，尚未获得该应用独立的 DWM 呈现数据。
+
+## 6. Windows 桌面复测结果（2026-12-19）
+
+复测对象为 `b7cd91e`。在 Windows 11 专业版 10.0.26200 x64、Intel Core Ultra 9 285K、64 GB 内存、RTX 5080、3840×2160（WMI 报告 159 Hz）、系统缩放 150%、单显示器上，用本地 x64 静态 CRT Release 重建运行测试套件，并分别用该本地构建和提交中的 `dist/MoRead.exe` 检查实际窗口与标题栏图标。
+
+| 检查 | 结果 |
+|---|---|
+| 本地构建 | x64 Release、静态 CRT 构建成功 |
+| 测试套件 | 默认 44 项通过、10 项 ignored；单独运行 10 项 ignored 全部通过，合计 54 项 |
+| 官方语料 | 216 份文档，21,994 个块次，`out_of_bounds=0` |
+| 规范诊断 | 解析器 HTML 1,353 / 1,562；可见文字 1,365 / 1,562 |
+| 第 03419 节回归 | `quote_drag_pixels` 通过，包含四档渲染缩放的定位帧与滚动帧比较 |
+| 图标自检 | `icon_frames_match_app` 通过，ICO 的十档图像与应用图标绘制一致 |
+
+### 6.1 引用与列表
+
+- 在 150% 缩放下打开“仅列表的引用”和“先段落后列表的引用”两个最小示例，引用段落、项目符号和正文均正常分离，没有重叠；项目符号显示为正常圆点。
+- 打开 100k 行 `mixed-01.md` 的 03419 节测试帧，引用、任务复选框和后续列表正常排版。
+- 本次没有对十万行样本重新执行 60 秒真实滚轮/拖动输入测试，因此没有新增外部可见更新间隔数据。
+
+![150% Windows 下的引用块内列表和引用后列表](evidence/rendering/r13-win-quote-list-only-150pct.png)
+
+![第 03419 节在 Windows 构建、150% 渲染缩放下的测试帧](evidence/rendering/r13-win-03419-1.5.png)
+
+### 6.2 标题栏图标
+
+- 在 150% 缩放下，实际窗口标题栏左上角显示新的书页/书签图标；`dist/MoRead.exe` 的检查结果相同。
+- `WM_GETICON` 的小图标/大图标句柄：v0.1.0 为 `0 / 0`；R13 本地重建版本和 `dist/MoRead.exe` 均非零。
+- 本次只视觉检查了 150% DPI 的浅色标题栏；100%、125%、200%、深色标题栏、任务栏、Alt-Tab 和跨屏 DPI 变化尚未复测。
+
+![150% Windows 实际窗口标题栏中的新图标](evidence/rendering/r13-win-titlebar-150pct.png)
+
+### 6.3 本次覆盖之外
+
+- 没有重新运行 Windows WMI 空闲/滚动内存、真实输入滚动组和 PresentMon；这些仍以 [Windows 实机报告](VALIDATION.md) 和后续复测清单为准。
+- 原报告中快速反向首次换向附近的 124.9 ms 间隔仍未解释，独立 DWM 呈现数据仍未获得。
+- CommonMark/GFM 剩余差异的归因见[一致性差异根因分析](CONFORMANCE.md)；完整一致性仍未达到。
