@@ -410,9 +410,7 @@ impl Reader {
         let mut y = top - self.delta;
         let mut i = self.first;
         while i < doc.total && y < h {
-            let trace = Instant::now();
             let r = layout::row(doc, i, c.fonts, size, width);
-            if trace.elapsed().as_millis()>=3 {sample(&format!("slowrow {i} {}us",trace.elapsed().as_micros()));}
             {
                 if r.h == 0 {
                     break;
@@ -516,7 +514,33 @@ enum Msg {
     Idle,
     Ready,
 }
+// While the viewport moves, keep existing images but skip new media jobs.
+// A completion invalidates all measured rows and can change their heights
+// between adjacent wheel events. Rebuild only the final viewport on pause.
+#[derive(Default)]
+struct Motion {
+    until: Option<Instant>,
+    deferred: bool,
+}
+impl Motion {
+    fn moved(&mut self, now: Instant) {
+        self.until = Some(now + std::time::Duration::from_millis(64));
+    }
+    fn delay(&mut self, pending: bool) -> bool {
+        self.deferred = pending && self.until.is_some();
+        self.deferred
+    }
+    fn resume(&mut self, now: Instant) -> bool {
+        if self.until.is_some_and(|deadline| now >= deadline) {
+            self.until = None;
+            std::mem::take(&mut self.deferred)
+        } else {
+            false
+        }
+    }
+}
 struct App {
+    motion: Motion,
     idle_probe: bool,
     soak: bool,
     watch: Option<platform::Watch>,
@@ -593,6 +617,7 @@ impl App {
             }
         });
         Self {
+            motion: Motion::default(),
             idle_probe: false,
             soak: false,
             watch: None,
@@ -970,6 +995,18 @@ impl App {
 }
 impl ApplicationHandler<Msg> for App {
     fn about_to_wait(&mut self, l: &ActiveEventLoop) {
+        use winit::event_loop::ControlFlow;
+        let now = Instant::now();
+        if self.motion.resume(now) {
+            #[cfg(target_os = "macos")]
+            {
+                self.presented = None;
+            }
+            if let Some(w) = &self.window {
+                w.request_redraw();
+            }
+        }
+        let mut wake = self.motion.until;
         if self.idle_probe {
             let stop = self.started + std::time::Duration::from_secs(32);
             if Instant::now() >= stop {
@@ -977,9 +1014,10 @@ impl ApplicationHandler<Msg> for App {
                 budget::report();
                 l.exit()
             } else {
-                l.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(stop))
+                wake = Some(wake.map_or(stop, |d| d.min(stop)));
             }
         }
+        l.set_control_flow(wake.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
     }
     fn resumed(&mut self, l: &ActiveEventLoop) {
         if self.window.is_some() {
@@ -1081,7 +1119,6 @@ impl ApplicationHandler<Msg> for App {
                 }
             }
             Msg::Picture(reply) => {
-                sample("media");
                 if let Some(worker) = &mut self.worker {
                     worker.running = false;
                     if worker.wanted(reply.id) {
@@ -1157,6 +1194,7 @@ impl ApplicationHandler<Msg> for App {
                     self.r.aside = self.mouse.0.clamp(145, 360);
                     self.r.reset()
                 } else if self.r.drag {
+                    self.motion.moved(Instant::now());
                     self.drag(position.y, sz.height as i32, dpi)
                 } else {
                     let (x, y) = self.mouse;
@@ -1300,7 +1338,6 @@ impl ApplicationHandler<Msg> for App {
                 }
             }
             WindowEvent::MouseWheel { delta, .. } => {
-                sample("wheel");
                 let dy = match delta {
                     MouseScrollDelta::LineDelta(_, v) => v as f64 * 54. * dpi,
                     MouseScrollDelta::PixelDelta(p) => p.y,
@@ -1329,6 +1366,7 @@ impl ApplicationHandler<Msg> for App {
                             return;
                         }
                     }
+                    self.motion.moved(Instant::now());
                     self.r.delta = self.r.delta.saturating_add(pixels);
                     self.r.scroll = self.r.scroll.saturating_add(pixels);
                 }
@@ -1341,7 +1379,6 @@ impl ApplicationHandler<Msg> for App {
                 if sz.width == 0 || sz.height == 0 || !budget::frame(sz.width, sz.height) {
                     return;
                 }
-                sample("redraw");
                 let start = Instant::now();
                 if self.r.doc.is_none() && !self.r.tabs.is_empty() {
                     self.adopt();
@@ -1415,13 +1452,15 @@ impl ApplicationHandler<Msg> for App {
                     self.presented = Some(scene);
                 }
                 sample("presented");
-                let jobs = std::mem::take(&mut self.r.fonts.jobs);
+                let mut jobs = std::mem::take(&mut self.r.fonts.jobs);
+                if self.motion.delay(!jobs.is_empty()) {
+                    jobs.clear();
+                }
                 if self.worker.is_some() || !jobs.is_empty() {
                     self.worker
                         .get_or_insert_with(|| media::Worker::new(self.proxy.clone()))
                         .sync(jobs)
                 }
-                sample(&format!("done {} {}",self.r.first,self.r.delta));
                 self.after_frame(start, l);
                 return;
             }
@@ -1582,11 +1621,7 @@ fn sample(stage: &str) {
     }
 }
 #[cfg(not(target_os = "macos"))]
-fn sample(stage: &str) {
-    static EPOCH: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
-    let t = EPOCH.get_or_init(Instant::now).elapsed().as_micros();
-    if t<4500000 {eprintln!("{t} {stage}");}
-}
+fn sample(_: &str) {}
 #[cfg(target_os = "macos")]
 static PROBE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 fn main() {
@@ -2047,6 +2082,24 @@ mod more {
         r.save();
         r.restore_document(open());
         assert_eq!((r.first, r.delta), (125295, 7));
+    }
+    #[test]
+    fn media_resumes_once_for_the_last_viewport() {
+        let mut m = Motion::default();
+        let start = Instant::now();
+        let at = |ms| start + std::time::Duration::from_millis(ms);
+        assert!(!m.delay(true));
+        m.moved(start);
+        assert!(m.delay(true));
+        m.moved(at(32));
+        assert!(!m.resume(at(64)));
+        assert!(m.resume(at(96)));
+        assert!(!m.resume(at(97)));
+        assert!(!m.delay(true));
+        m.moved(at(100));
+        assert!(m.delay(true));
+        assert!(!m.delay(false));
+        assert!(!m.resume(at(164)));
     }
     #[test]
     fn drag_uses_physical_track_through_both_turns() {

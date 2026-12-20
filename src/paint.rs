@@ -237,16 +237,13 @@ impl Fonts {
         if let Some(v) = self.cache.get(key) {
             return v;
         }
-        let trace=std::time::Instant::now();
         let mut g = Glyph {
             dx: size / 2,
             img: Image::default(),
         };
         for i in [family as usize, 0, 3, 4, 5] {
             let f = self.faces[i].get_or_insert_with(|| {
-                crate::sample(&format!("font-open {i} {}",ch as u32));
                 let b = platform::font(i)?;
-                crate::sample(&format!("font-opened {i}"));
                 let r = FontRef::from_index(&b, 0)?;
                 let (offset, key) = (r.offset, r.key);
                 Some(Face(b, offset, key))
@@ -254,7 +251,6 @@ impl Fonts {
             let Some(Face(data, offset, k)) = f else {
                 continue;
             };
-            if trace.elapsed().as_millis()>=4 {crate::sample(&format!("slowfont {i} {}",ch as u32));}
             let font = FontRef {
                 data,
                 offset: *offset,
@@ -268,12 +264,10 @@ impl Fonts {
             if id == 0 {
                 continue;
             }
-            let t = std::time::Instant::now();
             let mut scaler = self.sc.builder(font).size(size as f32).hint(true).build();
             let img = Render::new(&[Outline::Outline])
                 .render(&mut scaler, id)
                 .unwrap_or_default();
-            if t.elapsed().as_millis()>=3 {crate::sample(&format!("slowglyph {i} {} {}",ch as u32,t.elapsed().as_micros()));}
             let dx = font
                 .glyph_metrics(&[])
                 .scale(size as f32)

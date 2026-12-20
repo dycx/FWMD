@@ -56,7 +56,6 @@ impl Worker {
             while rx.recv().is_ok() {
                 let j = q.lock().unwrap().first().cloned();
                 if let Some(job) = j {
-                    crate::sample(&format!("worker-start {} {}",job.kind,job.text.lines().next().unwrap_or("").len()));
                     let id = job.key();
                     let stale = || !q.lock().unwrap().iter().any(|j| j.key() == id);
                     // Retain the admission until the UI transfers the result to the LRU.
@@ -64,7 +63,6 @@ impl Worker {
                     let result = permit.as_ref().and_then(|_| {
                         std::panic::catch_unwind(|| render(&job, stale)).unwrap_or(None)
                     });
-                    crate::sample("worker-done");
                     if proxy
                         .send_event(Msg::Picture(Reply {
                             id,
