@@ -19,6 +19,9 @@ using System.Runtime.InteropServices;
 using System.IO;
 
 public static class MoReadTurns {
+    [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
+    [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr h,IntPtr dc);
+    [DllImport("gdi32.dll")] static extern bool BitBlt(IntPtr dst,int x,int y,int w,int height,IntPtr src,int sx,int sy,uint op);
     [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h,ref Point p);
     [DllImport("user32.dll")] static extern bool SetCursorPos(int x,int y);
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
@@ -55,7 +58,9 @@ public static class MoReadTurns {
             Check(h);
             SetCursorPos(x,y);
             Thread.Sleep(100);
-            int left=p.X+420,top=p.Y+165;
+            // Read pixels from the visible client DC, before the virtual
+            // desktop compositor. No hooks, application timers or redraw messages.
+            int left=420,top=165;
             const int width=760,height=500;
             using(Bitmap b=new Bitmap(width,height,PixelFormat.Format32bppRgb))
             using(Graphics g=Graphics.FromImage(b)) {
@@ -90,11 +95,17 @@ public static class MoReadTurns {
                     } catch(Exception e) {failure=e;}
                     finally {if(drag) Mouse(4,0); Volatile.Write(ref finished,true);}
                 });
+                IntPtr src=GetDC(h);
+                if(src==IntPtr.Zero)throw new Exception("No client DC");
                 sender.Start();
                 try {
                     while(!Volatile.Read(ref finished) && count<samples.Length) {
                         if(!sw.IsRunning) { Thread.Yield(); continue; }
-                        g.CopyFromScreen(left,top,0,0,b.Size);
+                        var dc=g.GetHdc();
+                        try {
+                            if(!BitBlt(dc,0,0,width,height,src,left,top,0x00cc0020))
+                                throw new Exception("Client capture failed");
+                        } finally {g.ReleaseHdc(dc);}
                         double now=sw.Elapsed.TotalMilliseconds;
                         var data=b.LockBits(new Rectangle(0,0,width,height),ImageLockMode.ReadOnly,PixelFormat.Format32bppRgb);
                         try {Marshal.Copy(data.Scan0,buf,0,buf.Length);} finally {b.UnlockBits(data);}
@@ -104,7 +115,7 @@ public static class MoReadTurns {
                         last=sum; samples[count++]=now;
                         Wait(sw, Math.Max(count*6.25,now+1));
                     }
-                } finally {sender.Join();}
+                } finally {ReleaseDC(h,src);sender.Join();}
                 if(failure!=null)throw failure;
                 if(frames==0)throw new Exception("No screen changes");
                 using(var w=new StreamWriter(Path.Combine(dir,mode+".csv"))) {
@@ -118,7 +129,7 @@ public static class MoReadTurns {
                 Gaps("input",events,events.Length);
                 Gaps("samples",samples,count);
                 Gaps("changes",changes,frames);
-                if(frames<seconds*30) throw new Exception("Insufficient screen changes");
+                if(count<seconds*150 || frames<seconds*60) throw new Exception("Insufficient sample or change rate");
             }
         } finally {timeEndPeriod(1); SetThreadDpiAwarenessContext(old);}
     }
