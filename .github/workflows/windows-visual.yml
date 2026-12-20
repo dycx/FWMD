@@ -1,0 +1,37 @@
+name: Check the packaged reader on Windows
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/windows-v1]
+    paths: ['dist/**', 'scripts/check-window.ps1', '.github/workflows/windows-visual.yml']
+permissions:
+  contents: read
+jobs:
+  desktop:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Verify desktop and extract the candidate
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms
+          Write-Host "interactive=$([Environment]::UserInteractive) session=$((Get-Process -Id $PID).SessionId) resolution=$([Windows.Forms.SystemInformation]::VirtualScreen)"
+          if ([Windows.Forms.SystemInformation]::VirtualScreen.Height -lt 900 -and (Get-Command Set-DisplayResolution -ErrorAction SilentlyContinue)) {
+            Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          }
+          Write-Host "desktop=$([Windows.Forms.SystemInformation]::VirtualScreen)"
+          Expand-Archive -LiteralPath dist/MoRead-v1.0.0-Windows-x64-checks.zip -DestinationPath kit
+          if ((Get-FileHash kit/MoRead.exe).Hash -ne (Get-FileHash dist/MoRead.exe).Hash) { throw "Executable mismatch" }
+          ./kit/acceptance.ps1 -VerifyOnly
+      - name: Exercise active reload, notes and late startup
+        run: ./scripts/check-window.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reader-checks
+          path: evidence
