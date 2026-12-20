@@ -115,6 +115,26 @@ impl Cache {
         self.map.put(k, (entry.clone(), n));
         Some(entry)
     }
+    // Only for the active tab's position bookmark. These are bytes from
+    // the page already displayed, never a source of fresh document data.
+    pub fn bookmark(&self, pos: u64, len: usize) -> Option<Vec<u8>> {
+        let mut out = Vec::with_capacity(len);
+        while out.len() < len {
+            let at = pos + out.len() as u64;
+            let base = at / PAGE as u64 * PAGE as u64;
+            let entry = self
+                .map
+                .peek(&Key::Page(base))?
+                .0
+                .downcast_ref::<Entry<Vec<u8>>>()?;
+            let rest = entry.get((at - base) as usize..)?;
+            if rest.is_empty() {
+                return None;
+            }
+            out.extend_from_slice(&rest[..rest.len().min(len - out.len())]);
+        }
+        Some(out)
+    }
     pub fn bytes(&mut self, s: &Source, mut pos: u64, mut len: usize) -> std::io::Result<Vec<u8>> {
         if s.data.is_some() {
             return s.read(pos, len);

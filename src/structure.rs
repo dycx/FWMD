@@ -156,7 +156,7 @@ pub struct Structure {
     pub groups: Vec<usize>,
     pub estimates: Vec<i64>,
 }
-fn hash(s: &str) -> u32 {
+pub(crate) fn hash(s: &str) -> u32 {
     // Match pulldown-cmark's UniCase label lookup. NBSP is content.
     let mut state = 2166136261u32;
     for word in s.split_ascii_whitespace() {
@@ -317,6 +317,24 @@ impl Structure {
         self.toc.seal()?;
         Ok(true)
     }
+    // Parse a complete bounded block, not its component lines. Opening and
+    // closing backtick runs can surround some candidates but not others.
+    fn finish(&mut self, src: &Source, b: Block, has_notes: &mut bool) -> io::Result<()> {
+        if std::mem::take(has_notes) && b.len > 0 {
+            let bytes = src.read(b.at as u64, b.len as usize)?;
+            let text = std::str::from_utf8(&bytes).map_err(|_| io::Error::other("无效 UTF-8"))?;
+            if b.kind == SLICE {
+                let mut padded = crate::layout::pad(b.aux & 65535, true);
+                let n = padded.len();
+                padded.push_str(text);
+                padded.push_str(&crate::layout::pad(b.aux >> 16, false));
+                self.notes.references(&padded, b.at, n);
+            } else {
+                self.notes.references(text, b.at, 0)
+            }
+        }
+        self.push(b)
+    }
     pub fn build(
         src: &Source,
         cancel: &impl Fn() -> bool,
@@ -359,6 +377,7 @@ impl Structure {
         let mut comment = false;
         let mut row_comment = false;
         let mut paragraph = false;
+        let mut has_notes = false;
         let mut previous_fragment = false;
         let mut pending_def = None::<Block>;
         let mut ordered = None::<(u8, u32)>;
@@ -380,11 +399,7 @@ impl Structure {
                     !line.ends_with('\n') && offset + (line.len() as u64) < src.stamp.len;
                 let at = offset as u32;
                 let len = line.len() as u32;
-                // GFM note labels cannot span newlines. Collect only
-                // candidates here; definitions may arrive in a later page.
-                if possible_notes && fence.is_none() && inline >> 6 == 0 && line.contains("[^") {
-                    s.notes.references(line, at);
-                }
+                let candidate = possible_notes && fence.is_none() && line.contains("[^");
                 // ASCII alphabetic starts cannot introduce a block marker,
                 // a definition, a delimiter row, or a blank. Keep the same
                 // inline state and split limits as the general path.
@@ -400,6 +415,7 @@ impl Structure {
                     && line.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
                 {
                     ordered = None;
+                    has_notes |= candidate;
                     inline = delimiters(inline, line);
                     cur.lines += 1;
                     cur.len += len;
@@ -419,7 +435,7 @@ impl Structure {
                     let closing = delim && ch == c && marks >= n && trim[marks..].trim().is_empty();
                     if cur.len + len > 8192 || cur.lines >= 32 || closing {
                         if cur.len > 0 {
-                            s.push(cur)?;
+                            s.finish(src, cur, &mut has_notes)?;
                         }
                         cur = Block {
                             at,
@@ -488,6 +504,9 @@ impl Structure {
                 }
                 if let Some((head, odd)) = table {
                     if t.contains('|') && !t.trim().is_empty() && !delim {
+                        if candidate {
+                            s.notes.references(line, at, 0);
+                        }
                         s.push(Block {
                             at,
                             len,
@@ -501,7 +520,7 @@ impl Structure {
                     table = None;
                 }
                 if delim {
-                    s.push(cur)?;
+                    s.finish(src, cur, &mut has_notes)?;
                     cur = Block {
                         at,
                         len,
@@ -525,7 +544,7 @@ impl Structure {
                     return Ok(());
                 }
                 if !continuation && trim.is_empty() {
-                    s.push(cur)?;
+                    s.finish(src, cur, &mut has_notes)?;
                     cur = Block::default();
                     paragraph = false;
                     return Ok(());
@@ -542,7 +561,7 @@ impl Structure {
                     cur.kind = HEADER;
                     cur.len += len;
                     table = Some((cur.at, false));
-                    s.push(cur)?;
+                    s.finish(src, cur, &mut has_notes)?;
                     cur = Block::default();
                     return Ok(());
                 }
@@ -554,7 +573,7 @@ impl Structure {
                 {
                     cur.kind = if ch == b'=' { 1 } else { 2 };
                     cur.len += len;
-                    s.push(cur)?;
+                    s.finish(src, cur, &mut has_notes)?;
                     cur = Block::default();
                     paragraph = false;
                     return Ok(());
@@ -565,9 +584,12 @@ impl Structure {
                     && trim[marks..].chars().next().is_none_or(char::is_whitespace)
                     && t.len() - trim.len() <= 3
                 {
-                    s.push(cur)?;
+                    s.finish(src, cur, &mut has_notes)?;
                     cur = Block::default();
                     paragraph = false;
+                    if candidate {
+                        s.notes.references(line, at, 0);
+                    }
                     return s.push(Block {
                         at,
                         len,
@@ -583,7 +605,7 @@ impl Structure {
                     && t.len() - trim.len() <= 3
                     && !label.is_empty()
                 {
-                    s.push(cur)?;
+                    s.finish(src, cur, &mut has_notes)?;
                     cur = Block::default();
                     paragraph = false;
                     let foot = label.starts_with('^');
@@ -619,7 +641,7 @@ impl Structure {
                         cur.kind = SLICE;
                         cur.aux |= inline << 16;
                     }
-                    s.push(cur)?;
+                    s.finish(src, cur, &mut has_notes)?;
                     cur = Block::default();
                     if continuing {
                         cur.kind = SLICE;
@@ -637,6 +659,7 @@ impl Structure {
                         inline = 0
                     }
                 }
+                has_notes |= candidate;
                 if paragraph {
                     inline = delimiters(inline, t)
                 }
@@ -646,7 +669,7 @@ impl Structure {
             },
             cancel,
         )?;
-        s.push(cur)?;
+        s.finish(src, cur, &mut has_notes)?;
         if let Some(b) = pending_def {
             s.push(b)?
         }

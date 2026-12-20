@@ -1,0 +1,70 @@
+name: Verify MoRead 1.0 on Windows
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check the native code on Windows
+        run: cargo test --locked --release -- --test-threads=1
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [full, window, input-1, input-2, input-3]
+    runs-on: windows-2025
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Verify desktop and extract the candidate
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms
+          Write-Host "interactive=$([Environment]::UserInteractive) session=$((Get-Process -Id $PID).SessionId) resolution=$([Windows.Forms.SystemInformation]::VirtualScreen)"
+          if ([Windows.Forms.SystemInformation]::VirtualScreen.Height -lt 900 -and (Get-Command Set-DisplayResolution -ErrorAction SilentlyContinue)) {
+            Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          }
+          Write-Host "desktop=$([Windows.Forms.SystemInformation]::VirtualScreen)"
+          Expand-Archive -LiteralPath dist/MoRead-v1.0.0-Windows-x64-checks.zip -DestinationPath kit
+          if ((Get-FileHash kit/MoRead.exe).Hash -ne (Get-FileHash dist/MoRead.exe).Hash) { throw "Executable mismatch" }
+          ./kit/acceptance.ps1 -VerifyOnly
+      - name: Record first process separately on the new desktop
+        if: matrix.check == 'full'
+        run: |
+          $p = Start-Process ./kit/MoRead.exe -ArgumentList '--bench' -RedirectStandardOutput first.log -Wait -PassThru
+          Get-Content first.log
+          if ($p.ExitCode) {throw "Initial launch failed"}
+      - name: Run the packaged Full test under Windows PowerShell
+        if: matrix.check == 'full'
+        run: ./kit/acceptance.ps1 -Full
+      - name: Collect results
+        if: always() && matrix.check == 'full'
+        run: |
+          New-Item -ItemType Directory -Path evidence | Out-Null
+          Get-ChildItem kit/results-* -Directory | ForEach-Object {
+            Get-ChildItem $_.FullName -File | Copy-Item -Destination evidence
+          }
+          if (Test-Path first.log) {Copy-Item first.log evidence/}
+          if (Test-Path evidence/issues.txt) {Get-Content evidence/issues.txt}
+          if (Test-Path evidence/summary.csv) {Get-Content evidence/summary.csv}
+      - name: Capture active reload, footnotes and startup
+        if: matrix.check == 'window'
+        run: ./scripts/check-window.ps1
+      - name: Sample reverse wheel and drag updates
+        if: startsWith(matrix.check, 'input-')
+        run: ./scripts/turns.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.check }}
+          path: evidence

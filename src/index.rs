@@ -264,6 +264,7 @@ impl Doc {
             });
         }
         let _scan = WORK.take(3 << 20)?;
+        let mut footer = None;
         let a =
             crate::structure::Structure::build(&src, &cancel, previews && tier == 2, |a, at| {
                 if cancel() {
@@ -275,7 +276,24 @@ impl Doc {
                     && let Ok(lease) = PAGED_INDEX.take(240 * 1024)
                 {
                     src.checked()?;
-                    publish(Self::prefix(&src, a, at, lease)?);
+                    let mut doc = Self::prefix(&src, a, at, lease)?;
+                    if let Some(f) = footer.as_ref() {
+                        crate::ahead::Footer::apply(f, &mut doc)?;
+                    }
+                    publish(doc);
+                    // Do not delay unrelated first frames. Only probe once,
+                    // after making the ordinary prefix available to the UI.
+                    if footer.is_none() && a.refs.n == 0 {
+                        let hints = crate::ahead::Footer::probe(&src, &cancel)?;
+                        if !hints.is_empty()
+                            && let Ok(permit) = PAGED_INDEX.take(240 * 1024)
+                        {
+                            let mut enriched = Self::prefix(&src, a, at, permit)?;
+                            hints.apply(&mut enriched)?;
+                            publish(enriched);
+                        }
+                        footer = Some(hints);
+                    }
                 }
                 Ok(())
             })?;

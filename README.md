@@ -2,9 +2,9 @@
 
 一款用 Rust 编写的 Windows 离线 Markdown 阅读器。双击单文件即可运行，适合浏览项目 README、技术手册和大型日志文档。阅读器只读打开原文，不启动浏览器或本地服务。
 
-**[下载 MoRead.exe](https://github.com/dycx/FWMD/raw/main/dist/MoRead.exe)**　·　[Windows 实机验收包](https://github.com/dycx/FWMD/raw/main/dist/MoRead-v1.0.0-Windows-x64-checks.zip)　·　[功能边界与实测](docs/V1.md)　·　[构建指南](docs/BUILD.md)
+**[下载 MoRead.exe](https://github.com/dycx/FWMD/raw/main/dist/MoRead.exe)**　·　[Windows 实机验收包](https://github.com/dycx/FWMD/raw/main/dist/MoRead-v1.0.0-Windows-x64-checks.zip)　·　[验收指南](docs/WINDOWS_ACCEPTANCE.md)　·　[构建指南](docs/BUILD.md)
 
-**v1.0.0 已构建，Windows 实机审查发现 4 项阻断；修复并复测后可发布正式版。** 详见 [Windows 实机审查](docs/V1_WINDOWS_AUDIT.md)。上方仍是待修复构建；日常试用只需 EXE。[已发布版本](https://github.com/dycx/FWMD/releases)仍保留 v0.1.0。
+**v1.0.0 的四项修复已提交，正在进行 Windows 发布前验证。** 本次更新 优化了文末引用的首屏显示和滚动换向，修复了大文件重载时跳段、跨行代码导致脚注错号的问题。日常阅读只需下载 `MoRead.exe`。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/dark.png">
@@ -28,14 +28,14 @@
 <details>
 <summary>验证下载文件</summary>
 
-v1.0.0 的 EXE 为 14,811,648 字节。可用 PowerShell 核对 SHA-256。验收包的摘要也在[校验清单](dist/SHA256SUMS.txt)中。
+v1.0.0 的 EXE 为 14,840,320 字节。可用 PowerShell 核对 SHA-256。验收包的摘要也在[校验清单](dist/SHA256SUMS.txt)中。
 
 ```powershell
 Get-FileHash .\MoRead.exe -Algorithm SHA256
 ```
 
 ```text
-6e4e22c5bca1126df00cb5a9987d6fa580bce9630c5abe1f8c9728325fbdd987
+5015f7cf4c0f542e2c7e8ab31516f004bcb6b708b55915f9ee6fa31491e85f0f
 ```
 
 </details>
@@ -53,7 +53,9 @@ Get-FileHash .\MoRead.exe -Algorithm SHA256
 | > 16 MB 且 ≤ 256 MB | 按页读取，优先显示首屏，后台继续建立索引 |
 | > 256 MB | 自动转为带提示的分页纯文本预览 |
 
-MB 按 1,000,000 字节计算。首屏依赖文末引用时，程序会等待定义到达。查找针对原文，可能命中阅读视图里隐藏的标签。
+MB 按 1,000,000 字节计算。首屏引用依赖文末定义时，程序会尝试提前核实。遇到重名、复杂围栏等不确定情况时，仍需等待顺序索引确认。查找针对原文，可能命中阅读视图里隐藏的标签。
+
+需要整段围栏代码时，请点代码块右上角的「复制」。长代码会分片显示，Ctrl + C 只复制顶部切片。
 
 ## 快捷键
 
@@ -66,13 +68,13 @@ MB 按 1,000,000 字节计算。首屏依赖文末引用时，程序会等待定
 | 下一处 / 上一处匹配 | Enter 或 F3 / 加按 Shift |
 | 放大 / 缩小 / 重置 | Ctrl + 加号 / 减号 / 0 |
 | 跳到文首 / 文末 | Home / End |
-| 复制顶部内容块的原文 | Ctrl + C |
+| 复制视口顶部内容切片的原文 | Ctrl + C |
 
 ## 验证与反馈
 
 解压[验收包](https://github.com/dycx/FWMD/raw/main/dist/MoRead-v1.0.0-Windows-x64-checks.zip)，先打开 `acceptance.md` 检查引用、表格、链接和脚注，再按[Windows 验收指南](docs/WINDOWS_ACCEPTANCE.md)运行 `.\acceptance.ps1`。包内工具离线生成测试文件，结果留在本地。普通阅读无需脚本。
 
-[本版测试报告](docs/V1.md)分别列出解析差异、正文差异、macOS 对照和待测项目。[Windows 实机审查](docs/V1_WINDOWS_AUDIT.md)记录 2026-12-20 的四项阻断、复现证据和后续改进项；四项阻断修复并复测通过后即可发布正式版。复杂跨块嵌套、完整 HTML 布局、双向文字与部分图表仍有限制。历史 [Windows 实测](docs/VALIDATION.md)和[引用、图标复测](docs/WINDOWS_FIXES.md)对应旧构建。另见[差异归因](docs/CONFORMANCE.md)与[验收契约](docs/ACCEPTANCE.md)。
+另见[功能与兼容性](docs/V1.md)、[原始实机审查](docs/V1_WINDOWS_AUDIT.md)、[规范差异](docs/CONFORMANCE.md)与[验收契约](docs/ACCEPTANCE.md)。复杂跨块嵌套、完整 HTML 布局、双向文字与部分图表仍有限制。
 
 遇到排版问题时，欢迎[提交 Issue](https://github.com/dycx/FWMD/issues/new)，附上最小复现文档、预期效果、截图、Windows 版本及显示缩放比例。公开提交前请移除敏感内容。
 

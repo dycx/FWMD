@@ -770,7 +770,7 @@ fn cells(t: &str) -> Vec<&str> {
     }
     values
 }
-fn pad(mask: u32, left: bool) -> String {
+pub(crate) fn pad(mask: u32, left: bool) -> String {
     let mut s = String::new();
     let ticks = "\x60".repeat(((mask & 65535) >> 6) as usize);
     let markers = ["**", "*", "~~", "", "__", "_"];
@@ -1787,6 +1787,37 @@ mod regressions {
         let r = row(&mut d, 0, &mut f, 16, 750);
         assert_eq!(visible(&r), "内容");
         assert!(!r.has_media());
+    }
+    #[test]
+    fn streaming_footnote_after_multiline_code() {
+        let _session = crate::budget::reader_session();
+        let audit = include_str!("../docs/evidence/v1-windows-audit/footnote-code-large.md");
+        assert!(audit.len() > 100000);
+        let mut fonts = Fonts::new();
+        for text in [
+            audit.to_owned(),
+            audit.replace("\x60", "\x60\x60"),
+            audit.replace("close", &("a line\n".repeat(160) + "close")),
+        ] {
+            let mut d = indexed(&text);
+            let real = d.notes.get("real").unwrap();
+            assert_eq!(real.number, 1);
+            assert_eq!(
+                real.destination(true),
+                Some(text.find("[^real]").unwrap() as u32)
+            );
+            assert!(d.notes.get("ghost").is_none());
+            fonts.cache.reset(false);
+            let i = d.locate(text.find("[^real]").unwrap() as u64);
+            let r = row(&mut d, i, &mut fonts, 16, 750);
+            assert!(visible(&r).ends_with("close 1"), "{}", visible(&r));
+            assert_eq!(r.links.len(), 1);
+            assert_eq!(
+                r.links[0].3,
+                format!("\0note:{}", text.find("[^real]:").unwrap())
+            );
+            assert_eq!(visible(&row(&mut d, i + 2, &mut fonts, 16, 750)), "1. R");
+        }
     }
     #[test]
     fn note_marker_split_between_scan_pages() {

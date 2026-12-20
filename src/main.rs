@@ -1,4 +1,5 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+mod ahead;
 mod budget;
 mod gfm;
 mod html;
@@ -102,42 +103,74 @@ impl Default for Reader {
         }
     }
 }
+// Map the full physical track to document progress. Subtracting a
+// half-thumb at both ends creates stationary zones on every reversal.
+fn track_progress(y: f64, height: i32, top: i32) -> f64 {
+    ((y - top as f64) / (height - top - 1).max(1) as f64).clamp(0., 1.)
+}
 impl Reader {
     fn save(&mut self) {
         if let (Some(t), Some(doc)) = (self.tabs.get_mut(self.active), &mut self.doc) {
             let (off, _) = doc.block(self.first);
-            t.saved_stamp = Some(doc.src.stamp);
-            t.anchor = off;
-            t.delta = self.delta;
-            t.sample = self
-                .fonts
-                .cache
-                .bytes(
-                    &doc.src,
-                    off,
-                    doc.src.stamp.len.saturating_sub(off).min(160) as usize,
-                )
-                .unwrap_or_default()
+            if t.saved_stamp == Some(doc.src.stamp) && t.anchor == off && !t.sample.is_empty() {
+                t.delta = self.delta;
+                return;
+            }
+            let n = doc.src.stamp.len.saturating_sub(off).min(160) as usize;
+            let bytes = if doc.src.data.is_some() {
+                doc.src.read(off, n).ok()
+            } else {
+                self.fonts
+                    .cache
+                    .bookmark(off, n)
+                    .or_else(|| doc.src.read(off, n).ok())
+            };
+            if let Some(sample) = bytes {
+                t.saved_stamp = Some(doc.src.stamp);
+                t.anchor = off;
+                t.delta = self.delta;
+                t.sample = sample;
+            }
         }
     }
     fn restore_document(&mut self, mut doc: Doc) {
         let t = &mut self.tabs[self.active];
         let mut anchor = t.anchor;
         if !t.sample.is_empty() && t.saved_stamp != Some(doc.src.stamp) {
-            // Include the following text so a short repeated heading has
-            // context. For an unchanged file the exact byte wins without IO.
-            let base = anchor.saturating_sub(128000).min(doc.src.stamp.len);
-            let n = (doc.src.stamp.len - base).min(256000) as usize;
-            if let Ok(bytes) = doc.src.read(base, n) {
-                for sample in [t.sample.as_slice(), &t.sample[..t.sample.len().min(32)]] {
-                    if let Some(v) = memchr::memmem::find_iter(&bytes, sample)
-                        .min_by_key(|k| (base + *k as u64).abs_diff(anchor))
-                    {
-                        anchor = base + v as u64;
-                        break;
-                    }
+            // A large insertion before the viewport shifts it by the size
+            // delta. Check both neighborhoods with bounded, successive reads.
+            let shifted = t.saved_stamp.map_or(anchor, |s| {
+                doc.src
+                    .stamp
+                    .len
+                    .saturating_sub(s.len.saturating_sub(anchor))
+            });
+            let mut fallback = None;
+            let mut previous = None;
+            for center in [anchor, shifted] {
+                let base = center.saturating_sub(128000).min(doc.src.stamp.len);
+                if previous == Some(base) {
+                    continue;
+                }
+                previous = Some(base);
+                let n = (doc.src.stamp.len - base).min(256000) as usize;
+                let Ok(bytes) = doc.src.read(base, n) else {
+                    continue;
+                };
+                let nearest = |sample: &[u8]| {
+                    memchr::memmem::find_iter(&bytes, sample)
+                        .map(|k| base + k as u64)
+                        .min_by_key(|k| k.abs_diff(center))
+                };
+                if let Some(exact) = nearest(&t.sample) {
+                    fallback = Some(exact);
+                    break;
+                }
+                if fallback.is_none() && t.sample.len() > 32 {
+                    fallback = nearest(&t.sample[..32])
                 }
             }
+            anchor = fallback.unwrap_or(anchor);
         }
         self.first = doc.locate(anchor);
         self.delta = t.delta;
@@ -185,7 +218,7 @@ impl Reader {
         // A drag and a wheel event can arrive before the same redraw.
         // Copy scanlines only if they came from the expected document position.
         let origin = self.painted.take();
-        let partial = scroll != 0
+        let mut partial = scroll != 0
             && origin == Some((self.first, self.delta.saturating_sub(scroll)))
             && !self.has_media
             && scroll.unsigned_abs() < (h - bar).max(0) as u32 / 2
@@ -287,7 +320,15 @@ impl Reader {
             self.first -= 1;
             self.delta += layout::row(doc, self.first, c.fonts, size, width).h
         }
-        self.delta = self.delta.max(0);
+        // An overshoot is not a physical scroll of the requested distance.
+        // Copying the old rows in this case corrupts the reversal frame.
+        if self.delta < 0 {
+            self.delta = 0;
+            if partial {
+                partial = false;
+                c.rect(0, top, w, h - top, col[0]);
+            }
+        }
         while self.first + 1 < doc.total && self.delta > 0 {
             let height = layout::row(doc, self.first, c.fonts, size, width).h;
             if self.delta < height {
@@ -431,6 +472,11 @@ impl Reader {
             c.u(3),
             blend(col[0], col[3], 145),
         );
+        // Capture the visible paged source before a watcher notification
+        // can invalidate it. Wheel frames on the same block only update dy.
+        if doc.src.data.is_none() && doc.total > 0 && !doc.partial() {
+            self.save()
+        }
     }
 }
 type Request = (u64, PathBuf, bool);
@@ -468,7 +514,33 @@ enum Msg {
     Idle,
     Ready,
 }
+// While the viewport moves, keep existing images but skip new media jobs.
+// A completion invalidates all measured rows and can change their heights
+// between adjacent wheel events. Rebuild only the final viewport on pause.
+#[derive(Default)]
+struct Motion {
+    until: Option<Instant>,
+    deferred: bool,
+}
+impl Motion {
+    fn moved(&mut self, now: Instant) {
+        self.until = Some(now + std::time::Duration::from_millis(64));
+    }
+    fn delay(&mut self, pending: bool) -> bool {
+        self.deferred = pending && self.until.is_some();
+        self.deferred
+    }
+    fn resume(&mut self, now: Instant) -> bool {
+        if self.until.is_some_and(|deadline| now >= deadline) {
+            self.until = None;
+            std::mem::take(&mut self.deferred)
+        } else {
+            false
+        }
+    }
+}
 struct App {
+    motion: Motion,
     idle_probe: bool,
     soak: bool,
     watch: Option<platform::Watch>,
@@ -497,6 +569,7 @@ struct App {
     adopted_us: u128,
     loading_frames: u32,
     pending_seek: Option<f64>,
+    pending_note: Option<u64>,
     bench: Option<(usize, usize)>,
     frames: Vec<u128>,
 }
@@ -544,6 +617,7 @@ impl App {
             }
         });
         Self {
+            motion: Motion::default(),
             idle_probe: false,
             soak: false,
             watch: None,
@@ -571,6 +645,7 @@ impl App {
             adopted_us: 0,
             loading_frames: 0,
             pending_seek: None,
+            pending_note: None,
             bench: None,
             frames: vec![],
         }
@@ -597,7 +672,7 @@ impl App {
         self.r.scroll = 0;
         self.timing = timing;
         match *result {
-            Ok(doc)
+            Ok(mut doc)
                 if self
                     .r
                     .doc
@@ -610,7 +685,11 @@ impl App {
                 if self.r.doc.as_ref().unwrap().waiting_for_refs || doc.notes.allocated() > 0 {
                     self.r.fonts.cache.invalidate_rows();
                 }
-                if done && let Some(pct) = self.pending_seek.take() {
+                if done && let Some(off) = self.pending_note.take() {
+                    self.r.first = doc.locate(off);
+                    self.r.jump = Some(off);
+                    self.r.delta = 0;
+                } else if done && let Some(pct) = self.pending_seek.take() {
                     self.r.first = doc.seek(pct);
                     self.r.delta = 0;
                 }
@@ -657,6 +736,7 @@ impl App {
         self.r.hits = Default::default();
         self.r.jump = None;
         self.pending_seek = None;
+        self.pending_note = None;
         if let Some(s) = &self.search {
             s.send(None)
         }
@@ -734,7 +814,7 @@ impl App {
             self.r.active -= 1
         }
     }
-    fn drag(&mut self, height: i32) {
+    fn drag(&mut self, y: f64, height: i32, dpi: f64) {
         if let Some(d) = &self.r.doc {
             let inset = BAR
                 + 16
@@ -744,8 +824,8 @@ impl App {
                     0
                 }
                 + if d.src.stamp.tier() == 3 { 30 } else { 0 };
-            let pct = ((self.mouse.1 - inset - 19) as f64 / (height - inset - 38).max(1) as f64)
-                .clamp(0., 1.);
+            let pct = track_progress(y, height, (inset as f64 * dpi).round() as i32);
+            self.pending_note = None;
             if d.partial() {
                 self.pending_seek = Some(pct)
             }
@@ -915,6 +995,18 @@ impl App {
 }
 impl ApplicationHandler<Msg> for App {
     fn about_to_wait(&mut self, l: &ActiveEventLoop) {
+        use winit::event_loop::ControlFlow;
+        let now = Instant::now();
+        if self.motion.resume(now) {
+            #[cfg(target_os = "macos")]
+            {
+                self.presented = None;
+            }
+            if let Some(w) = &self.window {
+                w.request_redraw();
+            }
+        }
+        let mut wake = self.motion.until;
         if self.idle_probe {
             let stop = self.started + std::time::Duration::from_secs(32);
             if Instant::now() >= stop {
@@ -922,9 +1014,10 @@ impl ApplicationHandler<Msg> for App {
                 budget::report();
                 l.exit()
             } else {
-                l.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(stop))
+                wake = Some(wake.map_or(stop, |d| d.min(stop)));
             }
         }
+        l.set_control_flow(wake.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
     }
     fn resumed(&mut self, l: &ActiveEventLoop) {
         if self.window.is_some() {
@@ -1059,7 +1152,6 @@ impl ApplicationHandler<Msg> for App {
         let dpi = platform::dpi(&win);
         let sz = win.inner_size();
         let w = (sz.width as f64 / dpi) as i32;
-        let h = (sz.height as f64 / dpi) as i32;
         if !matches!(
             e,
             WindowEvent::MouseWheel { .. }
@@ -1102,7 +1194,8 @@ impl ApplicationHandler<Msg> for App {
                     self.r.aside = self.mouse.0.clamp(145, 360);
                     self.r.reset()
                 } else if self.r.drag {
-                    self.drag(h)
+                    self.motion.moved(Instant::now());
+                    self.drag(position.y, sz.height as i32, dpi)
                 } else {
                     let (x, y) = self.mouse;
                     let next = Strip::new(w).hit(x, y, self.r.tab_start, self.r.tabs.len());
@@ -1217,6 +1310,12 @@ impl ApplicationHandler<Msg> for App {
                             .strip_prefix("\0note:")
                             .and_then(|v| v.parse::<u64>().ok())
                         {
+                            if off >= doc.indexed && doc.partial() {
+                                self.pending_note = Some(off);
+                                self.pending_seek = None;
+                                return;
+                            }
+                            self.pending_note = None;
                             self.r.first = doc.locate(off);
                             self.r.jump = Some(off);
                             self.r.delta = 0;
@@ -1233,7 +1332,7 @@ impl ApplicationHandler<Msg> for App {
                     }
                 } else if x > w - 16 {
                     self.r.drag = true;
-                    self.drag(h)
+                    self.drag(self.mouse.1 as f64 * dpi, sz.height as i32, dpi)
                 } else if self.r.doc.is_none() {
                     self.open(platform::paths())
                 }
@@ -1257,7 +1356,17 @@ impl ApplicationHandler<Msg> for App {
                         .saturating_add_signed((-dy / 20.).round() as isize)
                 } else {
                     self.r.manual = false;
-                    let pixels = -dy.clamp(-3000., 3000.) as i32;
+                    self.pending_note = None;
+                    let mut pixels = -dy.clamp(-3000., 3000.) as i32;
+                    // Bound each event, not just the sum on the next paint.
+                    // Do not let motion beyond the top eat a reverse step.
+                    if self.r.first == 0 && pixels < 0 {
+                        pixels = pixels.max(-self.r.delta.max(0));
+                        if pixels == 0 {
+                            return;
+                        }
+                    }
+                    self.motion.moved(Instant::now());
                     self.r.delta = self.r.delta.saturating_add(pixels);
                     self.r.scroll = self.r.scroll.saturating_add(pixels);
                 }
@@ -1343,7 +1452,10 @@ impl ApplicationHandler<Msg> for App {
                     self.presented = Some(scene);
                 }
                 sample("presented");
-                let jobs = std::mem::take(&mut self.r.fonts.jobs);
+                let mut jobs = std::mem::take(&mut self.r.fonts.jobs);
+                if self.motion.delay(!jobs.is_empty()) {
+                    jobs.clear();
+                }
                 if self.worker.is_some() || !jobs.is_empty() {
                     self.worker
                         .get_or_insert_with(|| media::Worker::new(self.proxy.clone()))
@@ -1921,6 +2033,88 @@ mod more {
         assert_eq!(reader.delta, 7);
     }
     #[test]
+    fn paged_active_replace_keeps_visible_paragraph() {
+        use std::io::Write;
+        let _session = crate::budget::reader_session();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("active.md");
+        let make = |n: usize| {
+            let mut tmp = tempfile::NamedTempFile::new_in(dir.path()).unwrap();
+            {
+                let mut out = std::io::BufWriter::new(tmp.as_file_mut());
+                let body = "z".repeat(70);
+                for i in 0..n {
+                    writeln!(out, "ADD {i:06} {body}\n").unwrap()
+                }
+                for i in 0..250000 {
+                    writeln!(out, "ROW {i:06} {body}\n").unwrap()
+                }
+                out.flush().unwrap();
+            }
+            tmp.persist(&path).unwrap();
+        };
+        make(0);
+        let open = || Doc::new(Source::open(&path).unwrap(), || false).unwrap();
+        let mut r = Reader::default();
+        r.tabs.push(Tab {
+            path: path.clone(),
+            ..Default::default()
+        });
+        r.restore_document(open());
+        assert_eq!(r.doc.as_ref().unwrap().src.stamp.len, 20750000);
+        r.first = 125295;
+        r.delta = 7;
+        r.draw(&mut vec![0; 1280 * 800], 1280, 800, 1., false);
+        assert!(r.tabs[0].sample.starts_with(b"ROW 125295"));
+        make(5000);
+        assert!(r.doc.as_ref().unwrap().src.checked().is_err());
+        r.fonts.cache.reset(false);
+        r.save(); // Changed
+        let fresh = open();
+        r.save(); // Ready
+        r.restore_document(fresh);
+        assert_eq!((r.first, r.delta), (130295, 7));
+        let d = r.doc.as_mut().unwrap();
+        let pos = d.block(r.first).0;
+        assert_eq!(d.src.read(pos, 10).unwrap(), b"ROW 125295");
+        r.draw(&mut vec![0; 1280 * 800], 1280, 800, 1., false);
+        make(0);
+        r.save();
+        r.restore_document(open());
+        assert_eq!((r.first, r.delta), (125295, 7));
+    }
+    #[test]
+    fn media_resumes_once_for_the_last_viewport() {
+        let mut m = Motion::default();
+        let start = Instant::now();
+        let at = |ms| start + std::time::Duration::from_millis(ms);
+        assert!(!m.delay(true));
+        m.moved(start);
+        assert!(m.delay(true));
+        m.moved(at(32));
+        assert!(!m.resume(at(64)));
+        assert!(m.resume(at(96)));
+        assert!(!m.resume(at(97)));
+        assert!(!m.delay(true));
+        m.moved(at(100));
+        assert!(m.delay(true));
+        assert!(!m.delay(false));
+        assert!(!m.resume(at(164)));
+    }
+    #[test]
+    fn drag_uses_physical_track_through_both_turns() {
+        for top in [70, 88, 105, 140] {
+            let mut prev = -1.;
+            for y in top..800 {
+                let p = track_progress(y as f64, 800, top);
+                assert!(p > prev);
+                prev = p;
+            }
+            assert_eq!(prev, 1.);
+            assert_eq!(track_progress(top as f64, 800, top), 0.);
+        }
+    }
+    #[test]
     fn retained_pixels() {
         let _session = crate::budget::reader_session();
         let mut f = tempfile::NamedTempFile::new().unwrap();
@@ -1942,7 +2136,9 @@ mod more {
             r.reset();
             let mut buf = vec![0; (w * h) as usize];
             r.draw(&mut buf, w, h, d, theme);
-            for dy in [20, 20, 53, 80, -20, 118, -72, -30, 29] {
+            for dy in [
+                20, 20, 53, 80, -20, 118, -72, -30, -101, -105, 74, -91, 81, 29,
+            ] {
                 if dy == 29 {
                     // Simulate a scrollbar seek coalesced with a wheel step.
                     r.first = 317;
