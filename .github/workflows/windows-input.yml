@@ -8,7 +8,6 @@ permissions:
   contents: read
 jobs:
   regression:
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, 'native')
     runs-on: windows-2025
     timeout-minutes: 25
     steps:
@@ -44,16 +43,6 @@ jobs:
           ./kit/acceptance.ps1 -VerifyOnly
       - name: Exercise reverse and drag with an external screen probe
         run: ./scripts/turns.ps1 -OutDir evidence/current
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-          ref: ef892af4a8d6500067ade274ed3e18b6537655a5
-          path: previous
-          sparse-checkout: dist
-      - name: Compare the earlier build on this desktop
-        run: |
-          if ((Get-FileHash previous/dist/MoRead.exe).Hash -ne '6e4e22c5bca1126df00cb5a9987d6fa580bce9630c5abe1f8c9728325fbdd987') { throw 'Baseline mismatch' }
-          ./scripts/turns.ps1 -Reader previous/dist/MoRead.exe -OutDir evidence/previous
       - uses: actions/upload-artifact@v4
         if: always()
         with:

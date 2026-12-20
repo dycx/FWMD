@@ -1,6 +1,9 @@
 # Run only on a dedicated interactive Windows test desktop. Drives the mouse.
 [CmdletBinding()]
-param([ValidateRange(5,120)][int]$Seconds=60,[string]$Reader="kit/MoRead.exe",[string]$OutDir="evidence")
+param([ValidateRange(5,120)][int]$Seconds=60,
+      [string]$Reader="kit/MoRead.exe",
+      [string]$OutDir="evidence",
+      [switch]$Baseline)
 $ErrorActionPreference='Stop'
 $exe=(Resolve-Path $Reader).Path
 $root=(Resolve-Path .).Path
@@ -14,7 +17,6 @@ Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
 using System;
 using System.Diagnostics;
 using System.Drawing;
-using System.Drawing.Imaging;
 using System.Threading;
 using System.Globalization;
 using System.Runtime.InteropServices;
@@ -24,6 +26,12 @@ public static class MoReadTurns {
     [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
     [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr h,IntPtr dc);
     [DllImport("gdi32.dll")] static extern bool BitBlt(IntPtr dst,int x,int y,int w,int height,IntPtr src,int sx,int sy,uint op);
+    [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
+    [DllImport("gdi32.dll")] static extern IntPtr CreateDIBSection(IntPtr dc,int[] bmi,int usage,out IntPtr pixels,IntPtr file,int offset);
+    [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc,IntPtr obj);
+    [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr obj);
+    [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
+    [DllImport("gdi32.dll")] static extern bool GdiFlush();
     [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h,ref Point p);
     [DllImport("user32.dll")] static extern bool SetCursorPos(int x,int y);
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
@@ -49,7 +57,7 @@ public static class MoReadTurns {
     static void Check(IntPtr h) {
         if(GetForegroundWindow()!=h) throw new Exception("Reader lost focus");
     }
-    public static void Run(IntPtr h,string mode,int seconds,string dir) {
+    public static void Run(IntPtr h,string mode,int seconds,string dir,bool baseline) {
         IntPtr old=SetThreadDpiAwarenessContext(new IntPtr(-4));
         timeBeginPeriod(1);
         try {
@@ -71,8 +79,7 @@ public static class MoReadTurns {
             // and table row. The remainder of the corpus repeats verbatim.
             int left=285,top=85;
             const int width=760,height=500;
-            using(Bitmap b=new Bitmap(width,height,PixelFormat.Format32bppRgb))
-            using(Graphics g=Graphics.FromImage(b)) {
+            {
                 int[] buf=new int[width*height];
                 double[] samples=new double[seconds*180+10];
                 double[] changes=new double[samples.Length];
@@ -107,25 +114,34 @@ public static class MoReadTurns {
                 });
                 IntPtr src=GetDC(h);
                 if(src==IntPtr.Zero)throw new Exception("No client DC");
-                sender.Start();
+                // Allocate once. Flush the GDI batch before reading the DIB.
+                IntPtr dc=CreateCompatibleDC(src),dib=IntPtr.Zero,oldBitmap=IntPtr.Zero,pixels;
                 try {
+                    int[] header={40,width,-height,(32<<16)|1,0,0,0,0,0,0};
+                    dib=CreateDIBSection(src,header,0,out pixels,IntPtr.Zero,0);
+                    if(dc==IntPtr.Zero||dib==IntPtr.Zero)throw new Exception("Probe allocation failed");
+                    oldBitmap=SelectObject(dc,dib);
+                    if(oldBitmap==IntPtr.Zero)throw new Exception("Probe selection failed");
+                    sender.Start();
                     while(!Volatile.Read(ref finished) && count<samples.Length) {
                         if(!sw.IsRunning) { Thread.Yield(); continue; }
-                        var dc=g.GetHdc();
-                        try {
-                            if(!BitBlt(dc,0,0,width,height,src,left,top,0x00cc0020))
-                                throw new Exception("Client capture failed");
-                        } finally {g.ReleaseHdc(dc);}
+                        if(!BitBlt(dc,0,0,width,height,src,left,top,0x00cc0020)||!GdiFlush())
+                            throw new Exception("Client capture failed");
                         double now=sw.Elapsed.TotalMilliseconds;
-                        var data=b.LockBits(new Rectangle(0,0,width,height),ImageLockMode.ReadOnly,PixelFormat.Format32bppRgb);
-                        try {Marshal.Copy(data.Scan0,buf,0,buf.Length);} finally {b.UnlockBits(data);}
+                        Marshal.Copy(pixels,buf,0,buf.Length);
                         uint sum=2166136261;
                         unchecked {for(int k=0;k<buf.Length;k+=7) sum=(sum^(uint)buf[k])*16777619;}
                         if(count>0 && last!=sum) changes[frames++]=now;
                         last=sum; samples[count++]=now;
                         Wait(sw, Math.Max(count*6.25,now+1));
                     }
-                } finally {ReleaseDC(h,src);sender.Join();}
+                } finally {
+                    if(oldBitmap!=IntPtr.Zero)SelectObject(dc,oldBitmap);
+                    if(dib!=IntPtr.Zero)DeleteObject(dib);
+                    if(dc!=IntPtr.Zero)DeleteDC(dc);
+                    ReleaseDC(h,src);
+                    if(sender.IsAlive)sender.Join();
+                }
                 if(failure!=null)throw failure;
                 if(frames==0)throw new Exception("No screen changes");
                 using(var w=new StreamWriter(Path.Combine(dir,mode+".csv"))) {
@@ -138,14 +154,15 @@ public static class MoReadTurns {
                 Console.WriteLine("{0} DPI={1} events={2} samples={3} changes={4}",mode,scale*96,events.Length,count,frames);
                 Gaps("input",events,events.Length);
                 Gaps("samples",samples,count);
-                Gaps("changes",changes,frames);
+                int gaps=Gaps("changes",changes,frames);
+                if(!baseline && gaps!=0)throw new Exception("Update gap >25 ms. Inspect the input and sampling timestamps.");
                 if(count<seconds*150 || frames<seconds*60) throw new Exception("Insufficient sample or change rate");
             }
         } finally {timeEndPeriod(1); SetThreadDpiAwarenessContext(old);}
     }
     static string Fmt(double n){return n.ToString("F3",CultureInfo.InvariantCulture);}
-    static void Gaps(string name,double[] t,int n) {
-        if(n<2)return;
+    static int Gaps(string name,double[] t,int n) {
+        if(n<2)return 0;
         double[] gap=new double[n-1];int longCount=0;
         double max=0,at=0;
         for(int i=1;i<n;i++){
@@ -155,18 +172,23 @@ public static class MoReadTurns {
         }
         Array.Sort(gap);
         Console.WriteLine("{0} p95={1} p99={2} max={3} at={4} gt25={5}",name,Fmt(gap[(n-1)*95/100]),Fmt(gap[(n-1)*99/100]),Fmt(max),Fmt(at),longCount);
+        return longCount;
     }
 }
 '@
+$problems=@()
 foreach ($mode in 'reverse','drag') {
     $p=Start-Process $exe -ArgumentList 'samples/mixed-01.md' -PassThru
     try {
         Start-Sleep -Seconds 2
         $p.Refresh()
         $cpu=$p.CPU
-        [MoReadTurns]::Run($p.MainWindowHandle,$mode,$Seconds,(Join-Path $root $OutDir))
+        [MoReadTurns]::Run($p.MainWindowHandle,$mode,$Seconds,(Join-Path $root $OutDir),[bool]$Baseline)
         $p.Refresh()
         Write-Host "CPU seconds $($p.CPU-$cpu)"
+    } catch {
+        $problems += "$mode - $_"
+        Write-Warning $problems[-1]
     } finally {
         if (!$p.HasExited) {
             [void]$p.CloseMainWindow()
@@ -175,3 +197,4 @@ foreach ($mode in 'reverse','drag') {
         $p.Dispose()
     }
 }
+if ($problems.Count) { throw ($problems -join [Environment]::NewLine) }
