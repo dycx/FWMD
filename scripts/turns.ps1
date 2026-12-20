@@ -1,13 +1,13 @@
 # Run only on a dedicated interactive Windows test desktop. Drives the mouse.
 [CmdletBinding()]
-param([ValidateRange(5,120)][int]$Seconds=60)
+param([ValidateRange(5,120)][int]$Seconds=60,[string]$Reader="kit/MoRead.exe",[string]$OutDir="evidence")
 $ErrorActionPreference='Stop'
-$exe=(Resolve-Path 'kit/MoRead.exe').Path
+$exe=(Resolve-Path $Reader).Path
 $root=(Resolve-Path .).Path
-New-Item -ItemType Directory -Path evidence | Out-Null
+New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
 ./kit/MoRead-Corpus.exe samples 1
 if ($LASTEXITCODE) { throw 'Fixture generation failed' }
-Get-FileHash $exe | Select-Object -ExpandProperty Hash | Set-Content evidence/build.txt
+Get-FileHash $exe | Select-Object -ExpandProperty Hash | Set-Content "$OutDir/build.txt"
 Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
 using System;
 using System.Diagnostics;
@@ -32,6 +32,11 @@ public static class MoReadTurns {
     [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr h);
     [DllImport("winmm.dll")] static extern int timeBeginPeriod(int ms);
     [DllImport("winmm.dll")] static extern int timeEndPeriod(int ms);
+    [DllImport("user32.dll")] static extern int GetSystemMetrics(int n);
+    static void MouseMove(int x,int y) {
+        int w=GetSystemMetrics(0), h=GetSystemMetrics(1);
+        mouse_event(0xA001,(x*65536+w/2)/w,(y*65536+h/2)/h,0,UIntPtr.Zero);
+    }
     static void Mouse(uint f,int data) {mouse_event(f,0,0,data,UIntPtr.Zero);}
     static void Wait(Stopwatch clock,double t) {
         while(clock.Elapsed.TotalMilliseconds<t) {
@@ -86,7 +91,8 @@ public static class MoReadTurns {
                                 int j=Math.Abs(i%300-150);
                                 int bottom=p.Y+790;
                                 values[i]=bottom-((bottom-y)*j+75)/150;
-                                if(!SetCursorPos(x,values[i]))throw new Exception("Pointer update failed");
+                                // Absolute Win32 input, without coalescing by the virtual display driver.
+                                MouseMove(x,values[i]);
                             } else {
                                 values[i]=((i*8/250)%2==0)?-120:120;
                                 Mouse(0x800,values[i]);
@@ -153,7 +159,10 @@ foreach ($mode in 'reverse','drag') {
     try {
         Start-Sleep -Seconds 2
         $p.Refresh()
-        [MoReadTurns]::Run($p.MainWindowHandle,$mode,$Seconds,(Join-Path $root 'evidence'))
+        $cpu=$p.CPU
+        [MoReadTurns]::Run($p.MainWindowHandle,$mode,$Seconds,(Join-Path $root $OutDir))
+        $p.Refresh()
+        Write-Host "CPU seconds $($p.CPU-$cpu)"
     } finally {
         if (!$p.HasExited) {
             [void]$p.CloseMainWindow()
