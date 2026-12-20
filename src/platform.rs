@@ -26,7 +26,7 @@ pub fn dark(w: &Window) -> bool {
     w.theme() == Some(Theme::Dark)
 }
 pub fn dpi(w: &Window) -> f64 {
-    w.scale_factor()
+    if std::env::var_os("TEST_150").is_some(){1.5}else{w.scale_factor()}
 }
 pub fn change(e: &WindowEvent) -> bool {
     matches!(

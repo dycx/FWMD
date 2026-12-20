@@ -13,6 +13,7 @@ if (!(Test-Path samples/mixed-01.md)) {
     if ($LASTEXITCODE) { throw 'Fixture generation failed' }
 }
 Get-FileHash $exe | Select-Object -ExpandProperty Hash | Set-Content "$OutDir/build.txt"
+if (-not ("MoReadTurns" -as [type])) {
 Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
 using System;
 using System.Diagnostics;
@@ -176,6 +177,7 @@ public static class MoReadTurns {
     }
 }
 '@
+}
 $problems=@()
 foreach ($mode in 'reverse') {
     $p=Start-Process $exe -ArgumentList 'samples/mixed-01.md' -PassThru -RedirectStandardError "$OutDir/trace.log"

@@ -268,10 +268,12 @@ impl Fonts {
             if id == 0 {
                 continue;
             }
+            let t = std::time::Instant::now();
             let mut scaler = self.sc.builder(font).size(size as f32).hint(true).build();
             let img = Render::new(&[Outline::Outline])
                 .render(&mut scaler, id)
                 .unwrap_or_default();
+            if t.elapsed().as_millis()>=3 {crate::sample(&format!("slowglyph {i} {} {}",ch as u32,t.elapsed().as_micros()));}
             let dx = font
                 .glyph_metrics(&[])
                 .scale(size as f32)
