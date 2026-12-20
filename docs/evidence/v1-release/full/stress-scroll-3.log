@@ -1,0 +1,8 @@
+window_us=59285
+adopted_us=59412 loading_frames=0
+read_us=13705 index_us=34643 ready_us=49142 frame_us=7406 partial=false indexed=11837491
+first_ms=67.35 rows=18142 tabs=1
+complete_us=67355 full_index_us=34643 rows=18142
+admission_peak=55165100 denied=0 rust_live=14257863 rust_peak=30516334 SOURCE=11837619 INDEX=3481600 PAGED_INDEX=0 CACHE=16777216 SEARCH=0 QUEUES=1048576 DRAW=1048576 WORK=20971520 PAGES=0 frame=4096000 media_max_requested=11112144 media_overruns=0 media_rejected=0
+evictions=75404 cache_live=372826
+frames=20001 p50_work_us=1696 p95_work_us=2391 p99_work_us=2605 max_us=7425 cache=372826 total_ms=32871

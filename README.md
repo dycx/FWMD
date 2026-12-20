@@ -2,9 +2,9 @@
 
 一款用 Rust 编写的 Windows 离线 Markdown 阅读器。双击单文件即可运行，适合浏览项目 README、技术手册和大型日志文档。阅读器只读打开原文，不启动浏览器或本地服务。
 
-**[下载 MoRead.exe](https://github.com/dycx/FWMD/raw/main/dist/MoRead.exe)**　·　[Windows 实机验收包](https://github.com/dycx/FWMD/raw/main/dist/MoRead-v1.0.0-Windows-x64-checks.zip)　·　[验收指南](docs/WINDOWS_ACCEPTANCE.md)　·　[构建指南](docs/BUILD.md)
+**[下载 MoRead.exe](https://github.com/dycx/FWMD/releases/download/v1.0.0/MoRead.exe)**　·　[Windows 实机验收包](https://github.com/dycx/FWMD/releases/download/v1.0.0/MoRead-v1.0.0-Windows-x64-checks.zip)　·　[本版修复与实测](docs/RELEASE_1.0.md)　·　[构建指南](docs/BUILD.md)
 
-**v1.0.0 的四项修复已提交，正在进行 Windows 发布前验证。** 本次更新 优化了文末引用的首屏显示和滚动换向，修复了大文件重载时跳段、跨行代码导致脚注错号的问题。日常阅读只需下载 `MoRead.exe`。
+**[v1.0.0 正式版](https://github.com/dycx/FWMD/releases/tag/v1.0.0)** 优化了文末引用的首屏显示和滚动换向，修复了大文件重载时跳段、跨行代码导致脚注错号的问题。日常阅读只需下载 `MoRead.exe`。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/dark.png">
@@ -15,7 +15,7 @@
 
 ## 开始阅读
 
-1. 下载 [单文件程序](https://github.com/dycx/FWMD/raw/main/dist/MoRead.exe)，无需安装 WebView2 或另装 VC++ 运行库。
+1. 下载 [单文件程序](https://github.com/dycx/FWMD/releases/download/v1.0.0/MoRead.exe)，无需安装 WebView2 或另装 VC++ 运行库。
 2. 打开程序，将一个或多个 UTF-8 Markdown 文件拖入窗口，或用 **Ctrl + O** 选择文件。
 3. 在左侧大纲跳转章节。点击右上角主题图标可切换浅色、深色和跟随系统。
 
@@ -72,9 +72,9 @@ MB 按 1,000,000 字节计算。首屏引用依赖文末定义时，程序会尝
 
 ## 验证与反馈
 
-解压[验收包](https://github.com/dycx/FWMD/raw/main/dist/MoRead-v1.0.0-Windows-x64-checks.zip)，先打开 `acceptance.md` 检查引用、表格、链接和脚注，再按[Windows 验收指南](docs/WINDOWS_ACCEPTANCE.md)运行 `.\acceptance.ps1`。包内工具离线生成测试文件，结果留在本地。普通阅读无需脚本。
+解压[验收包](https://github.com/dycx/FWMD/releases/download/v1.0.0/MoRead-v1.0.0-Windows-x64-checks.zip)，先打开 `acceptance.md` 检查引用、表格、链接和脚注，再按[Windows 验收指南](docs/WINDOWS_ACCEPTANCE.md)运行 `.\acceptance.ps1`。包内工具离线生成测试文件，结果留在本地。普通阅读无需脚本。
 
-另见[功能与兼容性](docs/V1.md)、[原始实机审查](docs/V1_WINDOWS_AUDIT.md)、[规范差异](docs/CONFORMANCE.md)与[验收契约](docs/ACCEPTANCE.md)。复杂跨块嵌套、完整 HTML 布局、双向文字与部分图表仍有限制。
+[1.0.0 修复与验证](docs/RELEASE_1.0.md)记录这次 Windows 复测的环境、数据和未覆盖的场景。另见[功能与兼容性](docs/V1.md)、[原始实机审查](docs/V1_WINDOWS_AUDIT.md)、[规范差异](docs/CONFORMANCE.md)与[验收契约](docs/ACCEPTANCE.md)。复杂跨块嵌套、完整 HTML 布局、双向文字与部分图表仍有限制。
 
 遇到排版问题时，欢迎[提交 Issue](https://github.com/dycx/FWMD/issues/new)，附上最小复现文档、预期效果、截图、Windows 版本及显示缩放比例。公开提交前请移除敏感内容。
 

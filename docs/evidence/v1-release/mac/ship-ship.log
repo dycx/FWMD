@@ -1,0 +1,200 @@
+case=mixed-01 round=1
+window_us=77689
+adopted_us=77713 loading_frames=0
+read_us=7164 index_us=8008 ready_us=16147 frame_us=2790 partial=false indexed=11837491
+first_ms=92.56 rows=18142 tabs=1
+complete_us=92566 full_index_us=8008 rows=18142
+admission_peak=38985650 denied=0 rust_live=17862501 rust_peak=25972514 SOURCE=11837619 INDEX=3481600 PAGED_INDEX=0 CACHE=818430 SEARCH=0 QUEUES=1048576 DRAW=1048576 WORK=20971520 PAGES=0 frame=4096000 media_max_requested=11222761 media_overruns=0 media_rejected=0
+evictions=0 cache_live=818430
+peak_rss=138788864 bytes
+frames=121 p50_work_us=2201 p95_work_us=2384 p99_work_us=2527 max_us=2811 cache=818430 total_ms=342
+case=bytes-256000000 round=1
+window_us=62747
+adopted_us=62767 loading_frames=0
+read_us=25 index_us=51180 ready_us=51883 frame_us=1545 partial=true indexed=32128011
+first_ms=77.17 rows=49997 tabs=1
+complete_us=431339 full_index_us=428205 rows=398393
+admission_peak=10482080 denied=1 rust_live=5216702 rust_peak=9351512 SOURCE=0 INDEX=0 PAGED_INDEX=983040 CACHE=942415 SEARCH=0 QUEUES=1048576 DRAW=1048576 WORK=7340032 PAGES=410888 frame=4096000 media_max_requested=0 media_overruns=0 media_rejected=0
+evictions=0 cache_live=942415
+peak_rss=113655808 bytes
+frames=121 p50_work_us=2225 p95_work_us=2416 p99_work_us=2532 max_us=2548 cache=942415 total_ms=701
+case=mixed-256 round=1
+window_us=64834
+adopted_us=64857 loading_frames=0
+read_us=82 index_us=55577 ready_us=56888 frame_us=2433 partial=true indexed=80128743
+first_ms=80.22 rows=123208 tabs=1
+complete_us=195841 full_index_us=192000 rows=734014
+admission_peak=24171394 denied=4 rust_live=6582924 rust_peak=13389226 SOURCE=0 INDEX=0 PAGED_INDEX=983040 CACHE=1864080 SEARCH=0 QUEUES=1048576 DRAW=1048576 WORK=20971520 PAGES=476608 frame=4096000 media_max_requested=12356907 media_overruns=0 media_rejected=0
+evictions=0 cache_live=1864080
+peak_rss=121651200 bytes
+frames=121 p50_work_us=2329 p95_work_us=2525 p99_work_us=2602 max_us=3251 cache=1864080 total_ms=481
+case=late-256 round=1
+window_us=59931
+adopted_us=59943 loading_frames=0
+read_us=24 index_us=48147 ready_us=48806 frame_us=2395 partial=true indexed=32128372
+first_ms=76.40 rows=49748 tabs=1
+complete_us=214690 full_index_us=211439 rows=734014
+admission_peak=24171786 denied=4 rust_live=6519457 rust_peak=14479611 SOURCE=0 INDEX=0 PAGED_INDEX=983040 CACHE=1817931 SEARCH=0 QUEUES=1048576 DRAW=1048576 WORK=20971520 PAGES=410888 frame=4096000 media_max_requested=12356906 media_overruns=0 media_rejected=0
+evictions=0 cache_live=1817931
+peak_rss=125124608 bytes
+frames=121 p50_work_us=2328 p95_work_us=2498 p99_work_us=2573 max_us=3127 cache=1817931 total_ms=477
+case=mixed-01 round=2
+window_us=65307
+adopted_us=65321 loading_frames=0
+read_us=5594 index_us=6632 ready_us=12842 frame_us=2207 partial=false indexed=11837491
+first_ms=79.23 rows=18142 tabs=1
+complete_us=79234 full_index_us=6632 rows=18142
+admission_peak=38979894 denied=0 rust_live=17862501 rust_peak=26122541 SOURCE=11837619 INDEX=3481600 PAGED_INDEX=0 CACHE=818430 SEARCH=0 QUEUES=1048576 DRAW=1048576 WORK=20971520 PAGES=0 frame=4096000 media_max_requested=11222760 media_overruns=0 media_rejected=0
+evictions=0 cache_live=818430
+peak_rss=139100160 bytes
+frames=121 p50_work_us=2187 p95_work_us=2335 p99_work_us=2406 max_us=2485 cache=818430 total_ms=317
+case=bytes-256000000 round=2
+window_us=67482
+adopted_us=67499 loading_frames=0
+read_us=26 index_us=51762 ready_us=52425 frame_us=1569 partial=true indexed=32128011
+first_ms=82.30 rows=49997 tabs=1
+complete_us=447092 full_index_us=443904 rows=398393
+admission_peak=10727840 denied=1 rust_live=5216702 rust_peak=9351512 SOURCE=0 INDEX=0 PAGED_INDEX=983040 CACHE=942415 SEARCH=0 QUEUES=1048576 DRAW=1048576 WORK=7340032 PAGES=410888 frame=4096000 media_max_requested=0 media_overruns=0 media_rejected=0
+evictions=0 cache_live=942415
+peak_rss=113393664 bytes
+frames=121 p50_work_us=2234 p95_work_us=2428 p99_work_us=2518 max_us=2587 cache=942415 total_ms=718
+case=mixed-256 round=2
+window_us=64767
+adopted_us=64781 loading_frames=0
+read_us=22 index_us=53656 ready_us=54316 frame_us=2504 partial=true indexed=80128743
+first_ms=79.50 rows=123208 tabs=1
+complete_us=191718 full_index_us=188415 rows=734014
+admission_peak=24171394 denied=4 rust_live=6582924 rust_peak=10697332 SOURCE=0 INDEX=0 PAGED_INDEX=983040 CACHE=1864080 SEARCH=0 QUEUES=1048576 DRAW=1048576 WORK=20971520 PAGES=476608 frame=4096000 media_max_requested=12356906 media_overruns=0 media_rejected=0
+evictions=0 cache_live=1864080
+peak_rss=121028608 bytes
+frames=121 p50_work_us=2335 p95_work_us=2556 p99_work_us=2650 max_us=3133 cache=1864080 total_ms=479
+case=late-256 round=2
+window_us=63719
+adopted_us=63736 loading_frames=0
+read_us=26 index_us=59954 ready_us=60640 frame_us=2457 partial=true indexed=48128381
+first_ms=78.62 rows=74665 tabs=1
+complete_us=215481 full_index_us=212311 rows=734014
+admission_peak=24171786 denied=4 rust_live=6519457 rust_peak=14413386 SOURCE=0 INDEX=0 PAGED_INDEX=983040 CACHE=1817931 SEARCH=0 QUEUES=1048576 DRAW=1048576 WORK=20971520 PAGES=410888 frame=4096000 media_max_requested=12356905 media_overruns=0 media_rejected=0
+evictions=0 cache_live=1817931
+peak_rss=124895232 bytes
+frames=121 p50_work_us=2342 p95_work_us=2552 p99_work_us=2680 max_us=3174 cache=1817931 total_ms=499
+case=mixed-01 round=3
+window_us=65084
+adopted_us=65107 loading_frames=0
+read_us=5634 index_us=6666 ready_us=13049 frame_us=2230 partial=false indexed=11837491
+first_ms=80.68 rows=18142 tabs=1
+complete_us=80679 full_index_us=6666 rows=18142
+admission_peak=39608836 denied=0 rust_live=18494609 rust_peak=25520168 SOURCE=11837619 INDEX=3481600 PAGED_INDEX=0 CACHE=1450594 SEARCH=0 QUEUES=1048576 DRAW=1048576 WORK=20971520 PAGES=0 frame=4096000 media_max_requested=12356907 media_overruns=0 media_rejected=0
+evictions=0 cache_live=1450594
+peak_rss=135774208 bytes
+frames=121 p50_work_us=2225 p95_work_us=2394 p99_work_us=2824 max_us=2928 cache=1450594 total_ms=384
+case=bytes-256000000 round=3
+window_us=64690
+adopted_us=64712 loading_frames=0
+read_us=25 index_us=57331 ready_us=58033 frame_us=1567 partial=true indexed=32128011
+first_ms=79.79 rows=49997 tabs=1
+complete_us=456660 full_index_us=453620 rows=398393
+admission_peak=10482080 denied=1 rust_live=5216702 rust_peak=9351512 SOURCE=0 INDEX=0 PAGED_INDEX=983040 CACHE=942415 SEARCH=0 QUEUES=1048576 DRAW=1048576 WORK=7340032 PAGES=410888 frame=4096000 media_max_requested=0 media_overruns=0 media_rejected=0
+evictions=0 cache_live=942415
+peak_rss=113131520 bytes
+frames=121 p50_work_us=2227 p95_work_us=2403 p99_work_us=2505 max_us=2508 cache=942415 total_ms=726
+case=mixed-256 round=3
+window_us=63458
+adopted_us=63481 loading_frames=0
+read_us=15 index_us=52624 ready_us=53261 frame_us=2517 partial=true indexed=80128743
+first_ms=79.53 rows=123208 tabs=1
+complete_us=187851 full_index_us=184672 rows=734014
+admission_peak=24171394 denied=5 rust_live=6582924 rust_peak=10697332 SOURCE=0 INDEX=0 PAGED_INDEX=983040 CACHE=1864080 SEARCH=0 QUEUES=1048576 DRAW=1048576 WORK=20971520 PAGES=476608 frame=4096000 media_max_requested=12356906 media_overruns=0 media_rejected=0
+evictions=0 cache_live=1864080
+peak_rss=121208832 bytes
+frames=121 p50_work_us=2344 p95_work_us=2551 p99_work_us=2621 max_us=3201 cache=1864080 total_ms=475
+case=late-256 round=3
+window_us=65730
+adopted_us=65747 loading_frames=0
+read_us=18 index_us=59247 ready_us=59871 frame_us=2386 partial=true indexed=48128381
+first_ms=80.63 rows=74665 tabs=1
+complete_us=218666 full_index_us=215459 rows=734014
+admission_peak=24171786 denied=4 rust_live=6519457 rust_peak=14546617 SOURCE=0 INDEX=0 PAGED_INDEX=983040 CACHE=1817931 SEARCH=0 QUEUES=1048576 DRAW=1048576 WORK=20971520 PAGES=410888 frame=4096000 media_max_requested=12356905 media_overruns=0 media_rejected=0
+evictions=0 cache_live=1817931
+peak_rss=121094144 bytes
+frames=121 p50_work_us=2319 p95_work_us=2524 p99_work_us=2769 max_us=3172 cache=1817931 total_ms=480
+case=mixed-01 round=4
+window_us=62125
+adopted_us=62146 loading_frames=0
+read_us=5554 index_us=6159 ready_us=12315 frame_us=2260 partial=false indexed=11837491
+first_ms=77.57 rows=18142 tabs=1
+complete_us=77573 full_index_us=6159 rows=18142
+admission_peak=38981269 denied=0 rust_live=17862501 rust_peak=26123776 SOURCE=11837619 INDEX=3481600 PAGED_INDEX=0 CACHE=818430 SEARCH=0 QUEUES=1048576 DRAW=1048576 WORK=20971520 PAGES=0 frame=4096000 media_max_requested=11222761 media_overruns=0 media_rejected=0
+evictions=0 cache_live=818430
+peak_rss=138838016 bytes
+frames=121 p50_work_us=2211 p95_work_us=2352 p99_work_us=2449 max_us=2479 cache=818430 total_ms=326
+case=bytes-256000000 round=4
+window_us=67022
+adopted_us=67043 loading_frames=0
+read_us=24 index_us=54028 ready_us=54689 frame_us=1617 partial=true indexed=32128011
+first_ms=81.35 rows=49997 tabs=1
+complete_us=425722 full_index_us=422589 rows=398393
+admission_peak=10482080 denied=1 rust_live=5216702 rust_peak=9351512 SOURCE=0 INDEX=0 PAGED_INDEX=983040 CACHE=942415 SEARCH=0 QUEUES=1048576 DRAW=1048576 WORK=7340032 PAGES=410888 frame=4096000 media_max_requested=0 media_overruns=0 media_rejected=0
+evictions=0 cache_live=942415
+peak_rss=113803264 bytes
+frames=121 p50_work_us=2243 p95_work_us=2442 p99_work_us=2543 max_us=2566 cache=942415 total_ms=698
+case=mixed-256 round=4
+window_us=65477
+adopted_us=65501 loading_frames=0
+read_us=17 index_us=53484 ready_us=54122 frame_us=2563 partial=true indexed=80128743
+first_ms=81.14 rows=123208 tabs=1
+complete_us=193861 full_index_us=190598 rows=734014
+admission_peak=24171394 denied=5 rust_live=6582924 rust_peak=14675918 SOURCE=0 INDEX=0 PAGED_INDEX=983040 CACHE=1864080 SEARCH=0 QUEUES=1048576 DRAW=1048576 WORK=20971520 PAGES=476608 frame=4096000 media_max_requested=12356906 media_overruns=0 media_rejected=0
+evictions=0 cache_live=1864080
+peak_rss=125861888 bytes
+frames=121 p50_work_us=2320 p95_work_us=2571 p99_work_us=2722 max_us=3205 cache=1864080 total_ms=453
+case=late-256 round=4
+window_us=67099
+adopted_us=67115 loading_frames=0
+read_us=17 index_us=59022 ready_us=59768 frame_us=2400 partial=true indexed=48128381
+first_ms=83.26 rows=74665 tabs=1
+complete_us=217953 full_index_us=214764 rows=734014
+admission_peak=24171786 denied=5 rust_live=6519457 rust_peak=10631008 SOURCE=0 INDEX=0 PAGED_INDEX=983040 CACHE=1817931 SEARCH=0 QUEUES=1048576 DRAW=1048576 WORK=20971520 PAGES=410888 frame=4096000 media_max_requested=12356905 media_overruns=0 media_rejected=0
+evictions=0 cache_live=1817931
+peak_rss=121208832 bytes
+frames=121 p50_work_us=2346 p95_work_us=2580 p99_work_us=2786 max_us=3216 cache=1817931 total_ms=505
+case=mixed-01 round=5
+window_us=67062
+adopted_us=67082 loading_frames=0
+read_us=5604 index_us=6689 ready_us=12868 frame_us=2254 partial=false indexed=11837491
+first_ms=82.18 rows=18142 tabs=1
+complete_us=82186 full_index_us=6689 rows=18142
+admission_peak=38979894 denied=0 rust_live=17862501 rust_peak=26122553 SOURCE=11837619 INDEX=3481600 PAGED_INDEX=0 CACHE=818430 SEARCH=0 QUEUES=1048576 DRAW=1048576 WORK=20971520 PAGES=0 frame=4096000 media_max_requested=11222761 media_overruns=0 media_rejected=0
+evictions=0 cache_live=818430
+peak_rss=135036928 bytes
+frames=121 p50_work_us=2209 p95_work_us=2343 p99_work_us=2394 max_us=2514 cache=818430 total_ms=325
+case=bytes-256000000 round=5
+window_us=65106
+adopted_us=65125 loading_frames=0
+read_us=25 index_us=53800 ready_us=54808 frame_us=1538 partial=true indexed=32128011
+first_ms=80.10 rows=49997 tabs=1
+complete_us=431642 full_index_us=428258 rows=398393
+admission_peak=10482080 denied=1 rust_live=5216702 rust_peak=9351512 SOURCE=0 INDEX=0 PAGED_INDEX=983040 CACHE=942415 SEARCH=0 QUEUES=1048576 DRAW=1048576 WORK=7340032 PAGES=410888 frame=4096000 media_max_requested=0 media_overruns=0 media_rejected=0
+evictions=0 cache_live=942415
+peak_rss=114065408 bytes
+frames=121 p50_work_us=2237 p95_work_us=2425 p99_work_us=2503 max_us=2549 cache=942415 total_ms=703
+case=mixed-256 round=5
+window_us=65569
+adopted_us=65583 loading_frames=0
+read_us=20 index_us=52839 ready_us=53527 frame_us=2668 partial=true indexed=80128743
+first_ms=81.33 rows=123208 tabs=1
+complete_us=190779 full_index_us=187427 rows=734014
+admission_peak=24171394 denied=5 rust_live=6582924 rust_peak=14480961 SOURCE=0 INDEX=0 PAGED_INDEX=983040 CACHE=1864080 SEARCH=0 QUEUES=1048576 DRAW=1048576 WORK=20971520 PAGES=476608 frame=4096000 media_max_requested=12356905 media_overruns=0 media_rejected=0
+evictions=0 cache_live=1864080
+peak_rss=125403136 bytes
+frames=121 p50_work_us=2334 p95_work_us=2553 p99_work_us=2688 max_us=3238 cache=1864080 total_ms=475
+case=late-256 round=5
+window_us=64259
+adopted_us=64299 loading_frames=0
+read_us=18 index_us=61309 ready_us=61938 frame_us=2471 partial=true indexed=48128381
+first_ms=80.35 rows=74665 tabs=1
+complete_us=224185 full_index_us=220931 rows=734014
+admission_peak=24171786 denied=4 rust_live=6519457 rust_peak=14413386 SOURCE=0 INDEX=0 PAGED_INDEX=983040 CACHE=1817931 SEARCH=0 QUEUES=1048576 DRAW=1048576 WORK=20971520 PAGES=410888 frame=4096000 media_max_requested=12356905 media_overruns=0 media_rejected=0
+evictions=0 cache_live=1817931
+peak_rss=121143296 bytes
+frames=121 p50_work_us=2328 p95_work_us=2552 p99_work_us=2656 max_us=3135 cache=1817931 total_ms=499

@@ -62,7 +62,10 @@ jobs:
         run: ./scripts/check-window.ps1
       - name: Sample reverse wheel and drag updates
         if: startsWith(matrix.check, 'input-')
-        run: ./scripts/turns.ps1
+        run: |
+          # Let the new desktop settle before starting any reader process.
+          Start-Sleep -Seconds 20
+          ./scripts/turns.ps1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
