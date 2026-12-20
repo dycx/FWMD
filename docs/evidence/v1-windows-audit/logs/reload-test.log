@@ -1,0 +1,7 @@
+shot E:\work\FWMD\runs\v1-acceptance\reload\01-loaded.png 1280x800 origin=11,45
+shot E:\work\FWMD\runs\v1-acceptance\reload\02-scrolled.png 1280x800 origin=11,45
+shot E:\work\FWMD\runs\v1-acceptance\reload\03-other-tab.png 1280x800 origin=11,45
+shot E:\work\FWMD\runs\v1-acceptance\reload\04-returned.png 1280x800 origin=11,45
+shot E:\work\FWMD\runs\v1-acceptance\reload\05-after-reload.png 1280x800 origin=11,45
+pid=36360 exited=False
+--- stderr

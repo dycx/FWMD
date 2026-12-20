@@ -1,0 +1,380 @@
+    Finished `release` profile [optimized] target(s) in 0.17s
+     Running unittests src\main.rs (target\x86_64-pc-windows-msvc\release\build\moread/5a24c77f1f9a059c\out\moread-5a24c77f1f9a059c.exe)
+
+running 11 tests
+test checks::acceptance_snapshot ... ok
+test checks::html_snapshot ... ok
+media_kind=3 requested=194365
+media_kind=1 requested=124320
+media_kind=1 requested=192228
+media_kind=2 requested=373740
+diag parse=4554923
+diag layout=11112143
+diag svg=11135470
+diag font=11138935
+diag tree=11352909
+diag raster=11649325
+media_kind=0 requested=11649325
+media_kind=3 requested=194365
+media_kind=1 requested=101431
+media_kind=1 requested=110341
+media_kind=2 requested=355590
+diag parse=9921
+diag layout=9262896
+diag svg=9285378
+diag font=9288843
+diag tree=9502076
+diag raster=9776335
+media_kind=0 requested=9776335
+test checks::snapshot ... ok
+test icon::icon_preview ... ok
+test layout::corpus::local_corpus ... profile=commonmark-0.31.2-spec.json active=652 equivalent=652 body=646
+suite=commonmark-0.31.2-spec.json examples=652 parser_html=630 glyph_text=615
+profile=cmark-gfm-spec.txt active=670 equivalent=661 body=665
+suite=cmark-gfm-spec.txt examples=672 parser_html=620 glyph_text=634
+profile=cmark-gfm-extensions.txt active=29 equivalent=23 body=26
+suite=cmark-gfm-extensions.txt examples=30 parser_html=4 glyph_text=22
+profile=cmark-gfm-regression.txt active=26 equivalent=18 body=18
+suite=cmark-gfm-regression.txt examples=26 parser_html=18 glyph_text=18
+profile=markdown-it-commonmark_extras.txt active=75 equivalent=69 body=73
+suite=markdown-it-commonmark_extras.txt examples=75 parser_html=60 glyph_text=67
+profile=markdown-it-linkify.txt active=19 equivalent=12 body=13
+suite=markdown-it-linkify.txt examples=19 parser_html=6 glyph_text=13
+profile=markdown-it-normalize.txt active=16 equivalent=3 body=10
+suite=markdown-it-normalize.txt examples=16 parser_html=3 glyph_text=10
+profile=markdown-it-smartquotes.txt active=19 equivalent=11 body=3
+suite=markdown-it-smartquotes.txt examples=19 parser_html=0 glyph_text=3
+profile=markdown-it-strikethrough.txt active=15 equivalent=8 body=8
+suite=markdown-it-strikethrough.txt examples=15 parser_html=4 glyph_text=8
+profile=markdown-it-tables.txt active=38 equivalent=22 body=28
+suite=markdown-it-tables.txt examples=38 parser_html=8 glyph_text=28
+raw=1562 parser_html=1353 glyph_text=1418
+active=1559 skipped=3 equivalent=1479 body=1490
+document=adamschwartz-github-markdown-kitchen-sink.md rows=47 max_h=710 out_of_bounds=0
+document=cjk-friendly-implementers-tips.md rows=51 max_h=2400 out_of_bounds=0
+document=cjk-friendly-specification.md rows=40 max_h=336 out_of_bounds=0
+document=mxstbr-TEST.md rows=83 max_h=502 out_of_bounds=0
+document=cmark-gfm-extensions-and-regressions.md rows=683 max_h=1912 out_of_bounds=0
+document=commonmark-0.31.2-visual-suite.md rows=6021 max_h=424 out_of_bounds=0
+document=cm_023.md rows=1 max_h=34 out_of_bounds=0
+document=cm_033.md rows=1 max_h=34 out_of_bounds=0
+document=cm_126.md rows=1 max_h=64 out_of_bounds=0
+document=cm_127.md rows=1 max_h=112 out_of_bounds=0
+document=cm_137.md rows=1 max_h=88 out_of_bounds=0
+document=cm_139.md rows=1 max_h=88 out_of_bounds=0
+document=cm_148.md rows=3 max_h=60 out_of_bounds=0
+document=cm_149.md rows=2 max_h=86 out_of_bounds=0
+document=cm_150.md rows=1 max_h=86 out_of_bounds=0
+document=cm_151.md rows=1 max_h=60 out_of_bounds=0
+document=cm_152.md rows=3 max_h=34 out_of_bounds=0
+document=cm_153.md rows=1 max_h=34 out_of_bounds=0
+document=cm_154.md rows=1 max_h=34 out_of_bounds=0
+document=cm_155.md rows=2 max_h=60 out_of_bounds=0
+document=cm_156.md rows=1 max_h=60 out_of_bounds=0
+document=cm_157.md rows=1 max_h=60 out_of_bounds=0
+document=cm_158.md rows=1 max_h=60 out_of_bounds=0
+document=cm_159.md rows=1 max_h=34 out_of_bounds=0
+document=cm_160.md rows=1 max_h=86 out_of_bounds=0
+document=cm_161.md rows=1 max_h=112 out_of_bounds=0
+document=cm_162.md rows=1 max_h=86 out_of_bounds=0
+document=cm_163.md rows=1 max_h=86 out_of_bounds=0
+document=cm_164.md rows=1 max_h=86 out_of_bounds=0
+document=cm_165.md rows=1 max_h=60 out_of_bounds=0
+document=cm_166.md rows=1 max_h=86 out_of_bounds=0
+document=cm_167.md rows=3 max_h=34 out_of_bounds=0
+document=cm_168.md rows=1 max_h=34 out_of_bounds=0
+document=cm_169.md rows=2 max_h=164 out_of_bounds=0
+document=cm_170.md rows=2 max_h=164 out_of_bounds=0
+document=cm_171.md rows=1 max_h=190 out_of_bounds=0
+document=cm_172.md rows=2 max_h=164 out_of_bounds=0
+document=cm_173.md rows=1 max_h=112 out_of_bounds=0
+document=cm_174.md rows=2 max_h=50 out_of_bounds=0
+document=cm_175.md rows=1 max_h=60 out_of_bounds=0
+document=cm_176.md rows=2 max_h=34 out_of_bounds=0
+document=cm_177.md rows=2 max_h=34 out_of_bounds=0
+document=cm_178.md rows=1 max_h=86 out_of_bounds=0
+document=cm_179.md rows=2 max_h=34 out_of_bounds=0
+document=cm_180.md rows=2 max_h=34 out_of_bounds=0
+document=cm_181.md rows=1 max_h=34 out_of_bounds=0
+document=cm_182.md rows=2 max_h=34 out_of_bounds=0
+document=cm_183.md rows=2 max_h=34 out_of_bounds=0
+document=cm_184.md rows=2 max_h=34 out_of_bounds=0
+document=cm_185.md rows=2 max_h=86 out_of_bounds=0
+document=cm_186.md rows=1 max_h=112 out_of_bounds=0
+document=cm_187.md rows=1 max_h=34 out_of_bounds=0
+document=cm_188.md rows=3 max_h=34 out_of_bounds=0
+document=cm_189.md rows=1 max_h=86 out_of_bounds=0
+document=cm_190.md rows=5 max_h=86 out_of_bounds=0
+document=cm_191.md rows=5 max_h=86 out_of_bounds=0
+document=cm_192.md rows=1 max_h=34 out_of_bounds=0
+document=cm_193.md rows=1 max_h=34 out_of_bounds=0
+document=cm_194.md rows=1 max_h=34 out_of_bounds=0
+document=cm_195.md rows=1 max_h=34 out_of_bounds=0
+document=cm_196.md rows=1 max_h=34 out_of_bounds=0
+document=cm_197.md rows=3 max_h=34 out_of_bounds=0
+document=cm_198.md rows=1 max_h=34 out_of_bounds=0
+document=cm_199.md rows=2 max_h=34 out_of_bounds=0
+document=cm_200.md rows=1 max_h=34 out_of_bounds=0
+document=cm_201.md rows=2 max_h=34 out_of_bounds=0
+document=cm_202.md rows=1 max_h=34 out_of_bounds=0
+document=cm_203.md rows=1 max_h=34 out_of_bounds=0
+document=cm_204.md rows=1 max_h=34 out_of_bounds=0
+document=cm_205.md rows=1 max_h=34 out_of_bounds=0
+document=cm_206.md rows=1 max_h=34 out_of_bounds=0
+document=cm_207.md rows=0 max_h=0 out_of_bounds=0
+document=cm_208.md rows=1 max_h=34 out_of_bounds=0
+document=cm_209.md rows=1 max_h=34 out_of_bounds=0
+document=cm_210.md rows=1 max_h=34 out_of_bounds=0
+document=cm_211.md rows=2 max_h=34 out_of_bounds=0
+document=cm_212.md rows=2 max_h=64 out_of_bounds=0
+document=cm_213.md rows=2 max_h=34 out_of_bounds=0
+document=cm_214.md rows=2 max_h=66 out_of_bounds=0
+document=cm_215.md rows=2 max_h=66 out_of_bounds=0
+document=cm_216.md rows=1 max_h=34 out_of_bounds=0
+document=cm_217.md rows=1 max_h=34 out_of_bounds=0
+document=cm_218.md rows=2 max_h=50 out_of_bounds=0
+document=cm_237.md rows=3 max_h=64 out_of_bounds=0
+document=cm_308.md rows=3 max_h=60 out_of_bounds=0
+document=cm_309.md rows=3 max_h=86 out_of_bounds=0
+document=cm_317.md rows=1 max_h=86 out_of_bounds=0
+document=cm_318.md rows=1 max_h=164 out_of_bounds=0
+document=cm_324.md rows=1 max_h=60 out_of_bounds=0
+document=cm_527.md rows=1 max_h=34 out_of_bounds=0
+document=cm_528.md rows=1 max_h=34 out_of_bounds=0
+document=cm_529.md rows=1 max_h=34 out_of_bounds=0
+document=cm_530.md rows=1 max_h=34 out_of_bounds=0
+document=cm_531.md rows=1 max_h=108 out_of_bounds=0
+document=cm_532.md rows=1 max_h=34 out_of_bounds=0
+document=cm_533.md rows=1 max_h=34 out_of_bounds=0
+document=cm_534.md rows=1 max_h=34 out_of_bounds=0
+document=cm_535.md rows=1 max_h=34 out_of_bounds=0
+document=cm_536.md rows=1 max_h=34 out_of_bounds=0
+document=cm_537.md rows=1 max_h=34 out_of_bounds=0
+document=cm_538.md rows=1 max_h=34 out_of_bounds=0
+document=cm_539.md rows=1 max_h=34 out_of_bounds=0
+document=cm_540.md rows=1 max_h=34 out_of_bounds=0
+document=cm_541.md rows=1 max_h=34 out_of_bounds=0
+document=cm_542.md rows=1 max_h=34 out_of_bounds=0
+document=cm_543.md rows=1 max_h=34 out_of_bounds=0
+document=cm_544.md rows=1 max_h=34 out_of_bounds=0
+document=cm_545.md rows=1 max_h=34 out_of_bounds=0
+document=cm_546.md rows=2 max_h=34 out_of_bounds=0
+document=cm_549.md rows=1 max_h=34 out_of_bounds=0
+document=cm_550.md rows=1 max_h=34 out_of_bounds=0
+document=cm_552.md rows=2 max_h=34 out_of_bounds=0
+document=cm_553.md rows=1 max_h=34 out_of_bounds=0
+document=cm_554.md rows=1 max_h=34 out_of_bounds=0
+document=cm_555.md rows=1 max_h=34 out_of_bounds=0
+document=cm_556.md rows=1 max_h=34 out_of_bounds=0
+document=cm_557.md rows=1 max_h=34 out_of_bounds=0
+document=cm_558.md rows=1 max_h=34 out_of_bounds=0
+document=cm_559.md rows=1 max_h=34 out_of_bounds=0
+document=cm_560.md rows=1 max_h=34 out_of_bounds=0
+document=cm_561.md rows=1 max_h=34 out_of_bounds=0
+document=cm_562.md rows=1 max_h=34 out_of_bounds=0
+document=cm_563.md rows=1 max_h=34 out_of_bounds=0
+document=cm_564.md rows=1 max_h=34 out_of_bounds=0
+document=cm_565.md rows=1 max_h=34 out_of_bounds=0
+document=cm_566.md rows=1 max_h=34 out_of_bounds=0
+document=cm_567.md rows=1 max_h=34 out_of_bounds=0
+document=cm_568.md rows=1 max_h=34 out_of_bounds=0
+document=cm_569.md rows=1 max_h=34 out_of_bounds=0
+document=cm_570.md rows=1 max_h=34 out_of_bounds=0
+document=cm_571.md rows=1 max_h=34 out_of_bounds=0
+document=cm_573.md rows=1 max_h=108 out_of_bounds=0
+document=cm_576.md rows=1 max_h=108 out_of_bounds=0
+document=cm_577.md rows=1 max_h=108 out_of_bounds=0
+document=cm_582.md rows=1 max_h=108 out_of_bounds=0
+document=cm_583.md rows=1 max_h=108 out_of_bounds=0
+document=cm_584.md rows=1 max_h=108 out_of_bounds=0
+document=cm_585.md rows=1 max_h=108 out_of_bounds=0
+document=cm_586.md rows=1 max_h=108 out_of_bounds=0
+document=cm_587.md rows=1 max_h=108 out_of_bounds=0
+document=cm_588.md rows=1 max_h=108 out_of_bounds=0
+document=cm_589.md rows=1 max_h=108 out_of_bounds=0
+document=cm_591.md rows=1 max_h=108 out_of_bounds=0
+document=cm_592.md rows=1 max_h=34 out_of_bounds=0
+document=cm_593.md rows=1 max_h=34 out_of_bounds=0
+document=cm_613.md rows=1 max_h=34 out_of_bounds=0
+document=cm_614.md rows=1 max_h=34 out_of_bounds=0
+document=cm_615.md rows=1 max_h=34 out_of_bounds=0
+document=cm_616.md rows=1 max_h=34 out_of_bounds=0
+document=cm_617.md rows=1 max_h=34 out_of_bounds=0
+document=cm_618.md rows=1 max_h=34 out_of_bounds=0
+document=cm_619.md rows=1 max_h=34 out_of_bounds=0
+document=cm_620.md rows=1 max_h=34 out_of_bounds=0
+document=cm_621.md rows=1 max_h=34 out_of_bounds=0
+document=cm_622.md rows=1 max_h=34 out_of_bounds=0
+document=cm_623.md rows=1 max_h=34 out_of_bounds=0
+document=cm_624.md rows=1 max_h=34 out_of_bounds=0
+document=cm_625.md rows=1 max_h=34 out_of_bounds=0
+document=cm_626.md rows=2 max_h=34 out_of_bounds=0
+document=cm_627.md rows=1 max_h=34 out_of_bounds=0
+document=cm_628.md rows=1 max_h=34 out_of_bounds=0
+document=cm_629.md rows=1 max_h=34 out_of_bounds=0
+document=cm_630.md rows=1 max_h=34 out_of_bounds=0
+document=cm_631.md rows=1 max_h=34 out_of_bounds=0
+document=cm_632.md rows=1 max_h=34 out_of_bounds=0
+document=gfm_024.md rows=2 max_h=86 out_of_bounds=0
+document=gfm_037.md rows=3 max_h=50 out_of_bounds=0
+document=gfm_046.md rows=12 max_h=34 out_of_bounds=0
+document=gfm_047.md rows=10 max_h=154 out_of_bounds=0
+document=gfm_048.md rows=3 max_h=60 out_of_bounds=0
+document=gfm_049.md rows=2 max_h=34 out_of_bounds=0
+document=gfm_060.md rows=2 max_h=34 out_of_bounds=0
+document=gfm_067.md rows=4 max_h=34 out_of_bounds=0
+document=gfm_071.md rows=3 max_h=34 out_of_bounds=0
+document=gfm_074.md rows=3 max_h=60 out_of_bounds=0
+document=gfm_075.md rows=3 max_h=86 out_of_bounds=0
+document=gfm_076.md rows=4 max_h=112 out_of_bounds=0
+document=gfm_079.md rows=3 max_h=34 out_of_bounds=0
+document=mdit_058.md rows=1 max_h=34 out_of_bounds=0
+document=mdit_059.md rows=1 max_h=34 out_of_bounds=0
+document=mdit_060.md rows=4 max_h=34 out_of_bounds=0
+document=mdit_061.md rows=1 max_h=34 out_of_bounds=0
+document=mdit_083.md rows=1 max_h=34 out_of_bounds=0
+document=mdit_085.md rows=2 max_h=34 out_of_bounds=0
+document=mdit_094.md rows=1 max_h=34 out_of_bounds=0
+document=mdit_095.md rows=1 max_h=34 out_of_bounds=0
+document=mdit_098.md rows=1 max_h=34 out_of_bounds=0
+document=mdit_107.md rows=2 max_h=86 out_of_bounds=0
+document=mdit_110.md rows=1 max_h=108 out_of_bounds=0
+document=mdit_115.md rows=1 max_h=60 out_of_bounds=0
+document=mdit_116.md rows=1 max_h=50 out_of_bounds=0
+document=mdit_127.md rows=3 max_h=34 out_of_bounds=0
+document=mdit_128.md rows=2 max_h=34 out_of_bounds=0
+document=markdown-it-edge-fixtures.md rows=1378 max_h=784 out_of_bounds=0
+document=01_headings_hr_setext_toc.md rows=63 max_h=164 out_of_bounds=0
+document=02_emphasis_flanking_escapes.md rows=26 max_h=632 out_of_bounds=0
+document=03_lists_nesting_indentation.md rows=40 max_h=570 out_of_bounds=0
+document=04_blockquotes_lazy_continuation.md rows=31 max_h=364 out_of_bounds=0
+document=05_code_blocks_fences_highlighting.md rows=41 max_h=328 out_of_bounds=0
+document=06_links_images_references.md rows=24 max_h=424 out_of_bounds=0
+document=07_gfm_tables_edge_cases.md rows=51 max_h=260 out_of_bounds=0
+document=08_gfm_tasklists_autolinks_strikethrough.md rows=29 max_h=502 out_of_bounds=0
+document=09_math_latex_katex.md rows=39 max_h=450 out_of_bounds=0
+document=10_diagrams_mermaid_viz.md rows=36 max_h=232 out_of_bounds=0
+document=11_callouts_alerts_admonitions.md rows=35 max_h=326 out_of_bounds=0
+document=12_footnotes_frontmatter_extras.md rows=47 max_h=346 out_of_bounds=0
+document=13_raw_html_and_xss_security.md rows=56 max_h=420 out_of_bounds=0
+document=14_cjk_punctuation_typography.md rows=25 max_h=502 out_of_bounds=0
+document=15_unicode_bidi_rtl_whitespace.md rows=35 max_h=528 out_of_bounds=0
+document=15b_encoding_bom_crlf_nul.md rows=14 max_h=204 out_of_bounds=0
+document=16_llm_streaming_malformed.md rows=14 max_h=2632 out_of_bounds=0
+document=17_kitchen_sink_realworld_mix.md rows=29 max_h=960 out_of_bounds=0
+document=18_pathological_parser_attacks.md rows=81 max_h=4558 out_of_bounds=0
+document=19_extreme_layout_overflow.md rows=43 max_h=2808 out_of_bounds=0
+document=20_large_document_200kb.md rows=1593 max_h=376 out_of_bounds=0
+document=README.md rows=57 max_h=1888 out_of_bounds=0
+documents=216 layouts=21992
+media_kind=1 requested=70763
+media_kind=1 requested=59356
+media_kind=1 requested=103910
+diag parse=232197
+diag layout=877664
+diag svg=903833
+diag font=907298
+diag tree=1809609
+diag raster=2667493
+media_kind=0 requested=2667493
+media_kind=1 requested=67530
+media_kind=1 requested=57680
+media_kind=1 requested=97007
+diag parse=19608
+diag layout=666365
+diag svg=692946
+diag font=696411
+diag tree=1598625
+diag raster=2432931
+media_kind=0 requested=2432931
+ok
+test layout::regressions::html_fixture ... aliases=450 headings=225 codes=196 toc_targets=65 rows=1784 index_bytes=85824
+ok
+test layout::regressions::upstream ... spec rendered=652 same_visible_text=541
+gfm_table rendered=9 same_visible_text=9
+gfm_tasklist rendered=2 same_visible_text=0
+gfm_strikethrough rendered=3 same_visible_text=3
+footnotes rendered=26 same_visible_text=1
+math rendered=47 same_visible_text=44
+regression rendered=212 same_visible_text=161
+ok
+diag parse=232197
+diag layout=877664
+diag svg=903833
+diag font=907298
+diag tree=1809609
+diag raster=2667493
+media_kind=0 requested=2667493
+diag parse=19608
+diag layout=666365
+diag svg=692946
+diag font=696411
+diag tree=1598625
+diag raster=2432931
+media_kind=0 requested=2432931
+test media::tests::cold_diagram ... ok
+section offset=10860311 row=16790
+test more::quote_drag_pixels ... ok
+media_kind=3 requested=194365
+media_kind=1 requested=101431
+media_kind=1 requested=110341
+media_kind=2 requested=355590
+diag parse=229742
+diag layout=6786963
+diag svg=6810290
+diag font=6813755
+diag tree=7027729
+diag raster=7324145
+media_kind=0 requested=7324145
+diag parse=10651
+diag layout=42782
+diag svg=65029
+diag font=68494
+diag tree=325856
+diag raster=1019934
+media_kind=0 requested=1019934
+diag parse=10427
+diag layout=76309
+diag svg=89695
+diag font=93146
+diag tree=852795
+diag raster=1053862
+media_kind=0 requested=1053862
+diag parse=9294
+diag layout=49197
+diag svg=63411
+diag font=66862
+diag tree=1197407
+diag raster=1445019
+media_kind=0 requested=1445019
+diag parse=6621
+diag layout=9873
+diag svg=28900
+diag font=32365
+diag tree=218583
+diag raster=1299654
+media_kind=0 requested=1299654
+diag parse=10781
+diag layout=17290
+diag svg=47593
+diag font=51058
+diag tree=491509
+diag raster=1102876
+media_kind=0 requested=1102876
+media_kind=0 requested=387
+media_kind=1 requested=5304
+test stress_tests::image_and_graphs ... pass=[6, 2, 1, 1], fallback=[1, 1, 0, 0]
+ok
+test stress_tests::thresholds ... bytes=15999999 tier=1 blocks=24900 toc=2075 index_capacity=697904 index_time=57.2635ms
+bytes=16000000 tier=1 blocks=24900 toc=2075 index_capacity=697904 index_time=55.9003ms
+bytes=16000001 tier=2 blocks=24900 toc=2075 index_capacity=90400 index_time=48.281ms
+bytes=32000000 tier=2 blocks=49800 toc=4150 index_capacity=32864 index_time=76.5873ms
+bytes=64000000 tier=2 blocks=99599 toc=8300 index_capacity=48872 index_time=134.488ms
+bytes=128000000 tier=2 blocks=199197 toc=16600 index_capacity=80880 index_time=247.8212ms
+bytes=255999999 tier=2 blocks=398393 toc=33200 index_capacity=144896 index_time=477.2748ms
+bytes=256000000 tier=2 blocks=398393 toc=33200 index_capacity=144896 index_time=473.8082ms
+bytes=256000001 tier=3 blocks=62501 toc=0 index_capacity=472 index_time=16.6895ms
+ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 56 filtered out; finished in 4.40s
+

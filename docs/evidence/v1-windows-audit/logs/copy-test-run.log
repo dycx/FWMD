@@ -1,0 +1,4 @@
+CODE_BUTTON=COPY-THIS-EXACTLY-12345<NL>
+EXTERNAL_LINK=https://example.org/functional
+CTRL_C_AFTER_LINK=```text<NL>COPY-THIS-EXACTLY-12345<NL>
+--- stderr

@@ -1,0 +1,4 @@
+CTRL+C clipboard=```text<NL>COPY-THIS-EXACTLY-12345<NL>
+exited_after_ctrl_w=False
+window_handle_after_ctrl_w=6032802
+--- app stderr

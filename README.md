@@ -4,7 +4,7 @@
 
 **[下载 MoRead.exe](https://github.com/dycx/FWMD/raw/main/dist/MoRead.exe)**　·　[Windows 实机验收包](https://github.com/dycx/FWMD/raw/main/dist/MoRead-v1.0.0-Windows-x64-checks.zip)　·　[功能边界与实测](docs/V1.md)　·　[构建指南](docs/BUILD.md)
 
-**v1.0.0 已构建，等待 Windows 实机确认。** 上方提供仓库中的待验收文件。日常试用只需 EXE。[已发布版本](https://github.com/dycx/FWMD/releases)仍保留 v0.1.0。
+**v1.0.0 已构建，Windows 实机审查发现 4 项阻断；修复并复测后可发布正式版。** 详见 [Windows 实机审查](docs/V1_WINDOWS_AUDIT.md)。上方仍是待修复构建；日常试用只需 EXE。[已发布版本](https://github.com/dycx/FWMD/releases)仍保留 v0.1.0。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/dark.png">
@@ -72,7 +72,7 @@ MB 按 1,000,000 字节计算。首屏依赖文末引用时，程序会等待定
 
 解压[验收包](https://github.com/dycx/FWMD/raw/main/dist/MoRead-v1.0.0-Windows-x64-checks.zip)，先打开 `acceptance.md` 检查引用、表格、链接和脚注，再按[Windows 验收指南](docs/WINDOWS_ACCEPTANCE.md)运行 `.\acceptance.ps1`。包内工具离线生成测试文件，结果留在本地。普通阅读无需脚本。
 
-[本版测试报告](docs/V1.md)分别列出解析差异、正文差异、macOS 对照和待测项目。复杂跨块嵌套、完整 HTML 布局、双向文字与部分图表仍有限制。历史 [Windows 实测](docs/VALIDATION.md)和[引用、图标复测](docs/WINDOWS_FIXES.md)对应旧构建。另见[差异归因](docs/CONFORMANCE.md)与[验收契约](docs/ACCEPTANCE.md)。
+[本版测试报告](docs/V1.md)分别列出解析差异、正文差异、macOS 对照和待测项目。[Windows 实机审查](docs/V1_WINDOWS_AUDIT.md)记录 2026-12-20 的四项阻断、复现证据和后续改进项；四项阻断修复并复测通过后即可发布正式版。复杂跨块嵌套、完整 HTML 布局、双向文字与部分图表仍有限制。历史 [Windows 实测](docs/VALIDATION.md)和[引用、图标复测](docs/WINDOWS_FIXES.md)对应旧构建。另见[差异归因](docs/CONFORMANCE.md)与[验收契约](docs/ACCEPTANCE.md)。
 
 遇到排版问题时，欢迎[提交 Issue](https://github.com/dycx/FWMD/issues/new)，附上最小复现文档、预期效果、截图、Windows 版本及显示缩放比例。公开提交前请移除敏感内容。
 

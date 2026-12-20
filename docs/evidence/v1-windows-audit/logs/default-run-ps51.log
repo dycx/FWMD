@@ -1,0 +1,77 @@
+MoRead 1.0.0 - SHA-256 and PE checks OK
+Results: E:\work\FWMD\runs\v1-acceptance\package\results-20261220-093431-231-38572
+verified_files=11
+bench-blank-1
+bench-small-1
+bench-mixed-01-1
+bench-blank-2
+bench-small-2
+bench-mixed-01-2
+bench-blank-3
+bench-small-3
+bench-mixed-01-3
+bench-blank-4
+bench-small-4
+bench-mixed-01-4
+bench-blank-5
+bench-small-5
+bench-mixed-01-5
+idle-blank-1
+
+
+Count    : 32
+Average  : 
+Sum      : 
+Maximum  : 6422528
+Minimum  : 
+Property : WorkingSetPrivate
+
+Count    : 32
+Average  : 
+Sum      : 
+Maximum  : 9220096
+Minimum  : 
+Property : PrivateBytes
+
+
+
+idle-small-1
+
+
+Count    : 32
+Average  : 
+Sum      : 
+Maximum  : 7118848
+Minimum  : 
+Property : WorkingSetPrivate
+
+Count    : 32
+Average  : 
+Sum      : 
+Maximum  : 10002432
+Minimum  : 
+Property : PrivateBytes
+
+
+
+idle-mixed-01-1
+
+
+Count    : 32
+Average  : 
+Sum      : 
+Maximum  : 19509248
+Minimum  : 
+Property : WorkingSetPrivate
+
+Count    : 32
+Average  : 
+Sum      : 
+Maximum  : 22626304
+Minimum  : 
+Property : PrivateBytes
+
+
+
+Results: E:\work\FWMD\runs\v1-acceptance\package\results-20261220-093431-231-38572. See CHECKS.md for manual tests.
+Automated subset finished. Windows manual acceptance is still required.

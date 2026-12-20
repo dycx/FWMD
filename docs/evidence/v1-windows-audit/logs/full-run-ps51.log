@@ -1,0 +1,286 @@
+MoRead 1.0.0 - SHA-256 and PE checks OK
+Results: E:\work\FWMD\runs\v1-acceptance\package\results-20261220-095353-989-3208
+verified_files=41
+bench-blank-1
+bench-small-1
+bench-mixed-01-1
+bench-bytes-256000000-1
+bench-mixed-256-1
+bench-late-256-1
+WARNING: bench-late-256-1 internal startup threshold
+bench-blank-2
+bench-small-2
+bench-mixed-01-2
+bench-bytes-256000000-2
+bench-mixed-256-2
+bench-late-256-2
+WARNING: bench-late-256-2 internal startup threshold
+bench-blank-3
+bench-small-3
+bench-mixed-01-3
+bench-bytes-256000000-3
+bench-mixed-256-3
+bench-late-256-3
+WARNING: bench-late-256-3 internal startup threshold
+bench-blank-4
+bench-small-4
+bench-mixed-01-4
+bench-bytes-256000000-4
+bench-mixed-256-4
+bench-late-256-4
+WARNING: bench-late-256-4 internal startup threshold
+bench-blank-5
+bench-small-5
+bench-mixed-01-5
+bench-bytes-256000000-5
+bench-mixed-256-5
+bench-late-256-5
+WARNING: bench-late-256-5 internal startup threshold
+idle-blank-1
+
+
+Count    : 32
+Average  : 
+Sum      : 
+Maximum  : 6430720
+Minimum  : 
+Property : WorkingSetPrivate
+
+Count    : 32
+Average  : 
+Sum      : 
+Maximum  : 9220096
+Minimum  : 
+Property : PrivateBytes
+
+
+
+idle-small-1
+
+
+Count    : 32
+Average  : 
+Sum      : 
+Maximum  : 7172096
+Minimum  : 
+Property : WorkingSetPrivate
+
+Count    : 32
+Average  : 
+Sum      : 
+Maximum  : 10067968
+Minimum  : 
+Property : PrivateBytes
+
+
+
+idle-mixed-01-1
+
+
+Count    : 32
+Average  : 
+Sum      : 
+Maximum  : 19517440
+Minimum  : 
+Property : WorkingSetPrivate
+
+Count    : 32
+Average  : 
+Sum      : 
+Maximum  : 22638592
+Minimum  : 
+Property : PrivateBytes
+
+
+
+idle-bytes-256000000-1
+
+
+Count    : 32
+Average  : 
+Sum      : 
+Maximum  : 7696384
+Minimum  : 
+Property : WorkingSetPrivate
+
+Count    : 32
+Average  : 
+Sum      : 
+Maximum  : 10690560
+Minimum  : 
+Property : PrivateBytes
+
+
+
+stress-tabs5-1
+stress-tabs10-1
+stress-tabs20-1
+stress-scroll-1
+idle-blank-2
+
+
+Count    : 32
+Average  : 
+Sum      : 
+Maximum  : 6475776
+Minimum  : 
+Property : WorkingSetPrivate
+
+Count    : 32
+Average  : 
+Sum      : 
+Maximum  : 9281536
+Minimum  : 
+Property : PrivateBytes
+
+
+
+idle-small-2
+
+
+Count    : 32
+Average  : 
+Sum      : 
+Maximum  : 7163904
+Minimum  : 
+Property : WorkingSetPrivate
+
+Count    : 32
+Average  : 
+Sum      : 
+Maximum  : 10055680
+Minimum  : 
+Property : PrivateBytes
+
+
+
+idle-mixed-01-2
+
+
+Count    : 32
+Average  : 
+Sum      : 
+Maximum  : 19456000
+Minimum  : 
+Property : WorkingSetPrivate
+
+Count    : 32
+Average  : 
+Sum      : 
+Maximum  : 22568960
+Minimum  : 
+Property : PrivateBytes
+
+
+
+idle-bytes-256000000-2
+
+
+Count    : 32
+Average  : 
+Sum      : 
+Maximum  : 7671808
+Minimum  : 
+Property : WorkingSetPrivate
+
+Count    : 32
+Average  : 
+Sum      : 
+Maximum  : 10723328
+Minimum  : 
+Property : PrivateBytes
+
+
+
+stress-tabs5-2
+stress-tabs10-2
+stress-tabs20-2
+stress-scroll-2
+idle-blank-3
+
+
+Count    : 32
+Average  : 
+Sum      : 
+Maximum  : 6410240
+Minimum  : 
+Property : WorkingSetPrivate
+
+Count    : 32
+Average  : 
+Sum      : 
+Maximum  : 9203712
+Minimum  : 
+Property : PrivateBytes
+
+
+
+idle-small-3
+
+
+Count    : 32
+Average  : 
+Sum      : 
+Maximum  : 7118848
+Minimum  : 
+Property : WorkingSetPrivate
+
+Count    : 32
+Average  : 
+Sum      : 
+Maximum  : 10002432
+Minimum  : 
+Property : PrivateBytes
+
+
+
+idle-mixed-01-3
+
+
+Count    : 32
+Average  : 
+Sum      : 
+Maximum  : 19517440
+Minimum  : 
+Property : WorkingSetPrivate
+
+Count    : 32
+Average  : 
+Sum      : 
+Maximum  : 22642688
+Minimum  : 
+Property : PrivateBytes
+
+
+
+idle-bytes-256000000-3
+
+
+Count    : 32
+Average  : 
+Sum      : 
+Maximum  : 7663616
+Minimum  : 
+Property : WorkingSetPrivate
+
+Count    : 32
+Average  : 
+Sum      : 
+Maximum  : 10743808
+Minimum  : 
+Property : PrivateBytes
+
+
+
+stress-tabs5-3
+stress-tabs10-3
+stress-tabs20-3
+stress-scroll-3
+Results: E:\work\FWMD\runs\v1-acceptance\package\results-20261220-095353-989-3208. See CHECKS.md for manual tests.
+5 checks need review. See issues.txt.
+At E:\work\FWMD\runs\v1-acceptance\package\acceptance.ps1:187 char:22
++ ... es.Count) { throw "$($issues.Count) checks need review. See issues.tx ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : OperationStopped: (5 checks need review. See issues.txt.:String) [], RuntimeException
+    + FullyQualifiedErrorId : 5 checks need review. See issues.txt.
+ 
