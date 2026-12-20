@@ -100,7 +100,7 @@ foreach ($i in 1..5) {
     $sw=[Diagnostics.Stopwatch]::StartNew()
     $p=[Diagnostics.Process]::Start($reader,'samples/late-256.md')
     try {
-        while ($sw.ElapsedMilliseconds -lt 250) { Start-Sleep -Milliseconds 1 }
+        while ($sw.ElapsedMilliseconds -lt 190) { Start-Sleep -Milliseconds 1 }
         $b=[InspectReader]::Grab($p.MainWindowHandle)
         Write-Host "round=$i capture_ms=$($sw.Elapsed.TotalMilliseconds)"
         [InspectReader]::Write($b,$here,"late-$i")
