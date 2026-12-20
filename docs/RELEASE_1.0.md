@@ -2,9 +2,11 @@
 
 [下载单文件](https://github.com/dycx/FWMD/releases/download/v1.0.0/MoRead.exe) · [可选验收包](https://github.com/dycx/FWMD/releases/download/v1.0.0/MoRead-v1.0.0-Windows-x64-checks.zip) · [SHA-256](../dist/SHA256SUMS.txt) · [功能边界](V1.md)
 
-Windows 10 / 11 x64，静态 CRT，未签名。程序只读打开原文，日常阅读只需 14,840,320 字节的 `MoRead.exe`。验收包内的程序与单文件逐字节一致。PowerShell 校验通过，改动测试文档后的校验按预期失败。
+Windows 10 / 11 x64，静态 CRT，未签名。程序只读打开原文，日常阅读只需 14,855,680 字节的 `MoRead.exe`。验收包内的程序与单文件逐字节一致。PowerShell 校验通过，改动测试文档后的校验按预期失败。
 
-本版程序对应 [`b114b4c`](https://github.com/dycx/FWMD/commit/b114b4c687f4269b502ff71cefd88f9e303a11e0)，SHA-256 为 `5015f7cf4c0f542e2c7e8ab31516f004bcb6b708b55915f9ee6fa31491e85f0f`。下文将第一次修复后的 `04dba9a7…` 称为中间版，增加滚动期间媒体调度修复后的 `5015f7cf…` 称为交付版。两版都使用同一份验收脚本。
+2026-12-20 的 release 附件由当前 Windows 11 x64 本地环境重新构建：`MoRead.exe` SHA-256 为 `d3f5a0ea958c6397d51f44c879e28dd0bf550b7941a80808939c71991577a17c`，配套验收包 SHA-256 为 `7cefd5677fd1d79ab13b387c9ad78f5a85392a50b50b3141cd1577f591751dd4`，包含同一本地 EXE 和本地编译的语料生成器。本地构建通过 `cargo test --release --locked`（61 + 11 项）与 `acceptance.ps1 -Full`（退出码 0，无 `issues.txt`；[结果与构建信息](evidence/v1-release/local-windows11/)）。
+
+下文及 `docs/evidence/v1-release` 中的实测数据（`build.txt` 等）对应同一源码的 GitHub 构建，源代码 [`b114b4c`](https://github.com/dycx/FWMD/commit/b114b4c687f4269b502ff71cefd88f9e303a11e0)，SHA-256 为 `5015f7cf4c0f542e2c7e8ab31516f004bcb6b708b55915f9ee6fa31491e85f0f`；下文称它为“交付版”（第一次修复后的 `04dba9a7…` 称为中间版）。本地发布附件与交付版的源代码和验收脚本相同，仅构建环境不同。
 
 本次只处理[实机审查](V1_WINDOWS_AUDIT.md)中的四项阻断。原始数据来自 Windows 11、150% 缩放的 `ef892af`。本次复测在 GitHub 托管的 Windows Server 2025 x64 可交互桌面进行，系统 10.0.26100，PowerShell 5.1，100% 缩放，客户区 1280 × 800 物理像素。除注明的同机对照外，两批结果受硬件和环境差异影响。
 

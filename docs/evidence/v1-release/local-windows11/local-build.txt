@@ -1,0 +1,12 @@
+MoRead 1.0.0 local Windows x64 release build
+Built: 2026-12-20, Windows 11 Pro 10.0.26200 x64, Intel Core Ultra 9 285K, 63.4 GiB RAM
+Toolchain: rustc 1.100.0 (0ef1bc386 2026-11-09), cargo 1.100.0 (3acc79c0c 2026-11-05)
+Command:
+  set CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS=-C target-feature=+crt-static -C link-arg=/DEBUG:NONE --remap-path-prefix=E:/work/FWMD=/moread --remap-path-prefix=C:/Users/dycx=/home/builder
+  cargo build --release --locked --target x86_64-pc-windows-msvc
+  cargo build --release --locked --target x86_64-pc-windows-msvc --manifest-path tools/Cargo.toml
+Hashes:
+  d3f5a0ea958c6397d51f44c879e28dd0bf550b7941a80808939c71991577a17c  MoRead.exe (14,855,680 bytes)
+  373861cc152294e71d7c82bf1f83ae62aa22801ae6cf0ea600545c4ef19015d0  MoRead-Corpus.exe (306,176 bytes)
+  7cefd5677fd1d79ab13b387c9ad78f5a85392a50b50b3141cd1577f591751dd4  MoRead-v1.0.0-Windows-x64-checks.zip (6,081,993 bytes)
+Local checks: cargo test --locked --release -- --test-threads=1 = 61 passed / 11 ignored (ignored 11/11 passed separately with MOREAD_MMD); acceptance.ps1 -VerifyOnly OK; acceptance.ps1 -Full under Windows PowerShell 5.1 exit 0, no issues.txt.

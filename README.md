@@ -28,14 +28,14 @@
 <details>
 <summary>验证下载文件</summary>
 
-v1.0.0 的 EXE 为 14,840,320 字节。可用 PowerShell 核对 SHA-256。验收包的摘要也在[校验清单](dist/SHA256SUMS.txt)中。
+v1.0.0 的 EXE 为 14,855,680 字节（2026-12-20 本地 Windows 11 x64 重新构建，见[发布记录](docs/RELEASE_1.0.md)）。可用 PowerShell 核对 SHA-256。验收包的摘要也在[校验清单](dist/SHA256SUMS.txt)中。
 
 ```powershell
 Get-FileHash .\MoRead.exe -Algorithm SHA256
 ```
 
 ```text
-5015f7cf4c0f542e2c7e8ab31516f004bcb6b708b55915f9ee6fa31491e85f0f
+d3f5a0ea958c6397d51f44c879e28dd0bf550b7941a80808939c71991577a17c
 ```
 
 </details>
