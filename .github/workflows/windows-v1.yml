@@ -1,0 +1,41 @@
+name: Windows v1 verification
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/windows-v1]
+permissions:
+  contents: read
+jobs:
+  desktop:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify desktop and extract the candidate
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms
+          Write-Host "interactive=$([Environment]::UserInteractive) session=$((Get-Process -Id $PID).SessionId) resolution=$([Windows.Forms.SystemInformation]::VirtualScreen)"
+          if ([Windows.Forms.SystemInformation]::VirtualScreen.Height -lt 900 -and (Get-Command Set-DisplayResolution -ErrorAction SilentlyContinue)) {
+            Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          }
+          Write-Host "desktop=$([Windows.Forms.SystemInformation]::VirtualScreen)"
+          Expand-Archive -LiteralPath dist/MoRead-v1.0.0-Windows-x64-checks.zip -DestinationPath kit
+          if ((Get-FileHash kit/MoRead.exe).Hash -ne (Get-FileHash dist/MoRead.exe).Hash) { throw "Executable mismatch" }
+          ./kit/acceptance.ps1 -VerifyOnly
+      - name: Check window access and late references
+        run: |
+          ./kit/MoRead-Corpus.exe ./samples 1 --progressive
+          foreach ($f in 'mixed-01','mixed-256','late-256') {
+            $p = Start-Process ./kit/MoRead.exe -ArgumentList '--bench',"samples/$f.md" -Wait -PassThru -RedirectStandardOutput "$f.log"
+            Get-Content "$f.log"
+            if ($p.ExitCode -ne 0) {throw $f}
+          }
+          $p = Start-Process ./kit/MoRead.exe -ArgumentList 'samples/mixed-01.md' -PassThru
+          Start-Sleep -Seconds 2
+          Write-Host "hwnd=$($p.MainWindowHandle)"
+          try { ./kit/measure.ps1 -ReaderPid $p.Id -Seconds 30 -OutFile test.csv; Get-Content test.csv -Last 1 } finally { [void]$p.CloseMainWindow() }
