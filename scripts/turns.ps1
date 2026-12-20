@@ -5,8 +5,10 @@ $ErrorActionPreference='Stop'
 $exe=(Resolve-Path $Reader).Path
 $root=(Resolve-Path .).Path
 New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
-./kit/MoRead-Corpus.exe samples 1
-if ($LASTEXITCODE) { throw 'Fixture generation failed' }
+if (!(Test-Path samples/mixed-01.md)) {
+    ./kit/MoRead-Corpus.exe samples 1
+    if ($LASTEXITCODE) { throw 'Fixture generation failed' }
+}
 Get-FileHash $exe | Select-Object -ExpandProperty Hash | Set-Content "$OutDir/build.txt"
 Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
 using System;
@@ -65,7 +67,9 @@ public static class MoReadTurns {
             Thread.Sleep(100);
             // Read pixels from the visible client DC, before the virtual
             // desktop compositor. No hooks, application timers or redraw messages.
-            int left=420,top=165;
+            // Include the varying line numbers at the start of each code
+            // and table row. The remainder of the corpus repeats verbatim.
+            int left=285,top=85;
             const int width=760,height=500;
             using(Bitmap b=new Bitmap(width,height,PixelFormat.Format32bppRgb))
             using(Graphics g=Graphics.FromImage(b)) {
