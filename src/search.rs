@@ -102,6 +102,26 @@ impl Search {
     }
 }
 #[test]
+fn million_hits_end_window_and_cancellation() {
+    let _session = crate::budget::reader_session();
+    let file = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(file.path(), vec![b'x'; 1_000_000]).unwrap();
+    let src = Source::open(file.path()).unwrap();
+    let r = find(&src, "x", 999999, || false).unwrap();
+    assert_eq!(r.count, 1_000_000);
+    assert_eq!(r.at(999999), Some(999999));
+    assert!(r.offsets.capacity() <= WINDOW);
+    assert_eq!(find(&src, "missing", 0, || false).unwrap().count, 0);
+    let scans = std::cell::Cell::new(0);
+    assert!(
+        find(&src, "x", 0, || {
+            scans.set(scans.get() + 1);
+            scans.get() > 1
+        })
+        .is_none()
+    );
+}
+#[test]
 fn pages() {
     let _session = crate::budget::reader_session();
     use std::io::Write;

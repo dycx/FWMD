@@ -1,0 +1,33 @@
+    Finished `release` profile [optimized] target(s) in 0.07s
+  Name: advapi32.dll
+  Name: api-ms-win-core-synch-l1-2-0.dll
+  Name: bcryptprimitives.dll
+  Name: dwmapi.dll
+  Name: gdi32.dll
+  Name: imm32.dll
+  Name: KERNEL32.dll
+  Name: ntdll.dll
+  Name: ole32.dll
+  Name: shell32.dll
+  Name: user32.dll
+  Name: uxtheme.dll
+ 14811648 dist/MoRead.exe
+6e4e22c5bca1126df00cb5a9987d6fa580bce9630c5abe1f8c9728325fbdd987  dist/MoRead.exe
+    Finished `release` profile [optimized] target(s) in 0.00s
+MoRead.exe: OK
+MoRead-Corpus.exe: OK
+acceptance.ps1: OK
+measure.ps1: OK
+CHECKS.md: OK
+acceptance.md: OK
+Archive:  MoRead-v1.0.0-Windows-x64-checks.zip
+    testing: MoRead.exe               OK
+    testing: MoRead-Corpus.exe        OK
+    testing: acceptance.ps1           OK
+    testing: measure.ps1              OK
+    testing: CHECKS.md                OK
+    testing: acceptance.md            OK
+    testing: SHA256SUMS.txt           OK
+No errors detected in compressed data of MoRead-v1.0.0-Windows-x64-checks.zip.
+6e4e22c5bca1126df00cb5a9987d6fa580bce9630c5abe1f8c9728325fbdd987  MoRead.exe
+48b5d8ea8c27aed2ac0ae98a4db82eb38707a40616d8cc488e891d1ccfb70e35  MoRead-v1.0.0-Windows-x64-checks.zip

@@ -158,7 +158,7 @@ pub struct Fonts {
     data: [Option<harfrust::ShaperData>; 5],
     pub jobs: Vec<crate::media::Job>,
     pub dark: bool,
-    faces: [Option<Option<Face>>; 5],
+    faces: [Option<Option<Face>>; 6],
     sc: ScaleContext,
     pub cache: Cache,
 }
@@ -168,7 +168,7 @@ impl Fonts {
             data: Default::default(),
             jobs: vec![],
             dark: false,
-            faces: [const { None }; 5],
+            faces: [const { None }; 6],
             sc: ScaleContext::new(),
             cache: Cache::new(),
         }
@@ -221,7 +221,7 @@ impl Fonts {
             dx: size / 2,
             img: Image::default(),
         };
-        for i in [family as usize, 0, 3, 4] {
+        for i in [family as usize, 0, 3, 4, 5] {
             let f = self.faces[i].get_or_insert_with(|| {
                 let b = platform::font(i)?;
                 let r = FontRef::from_index(&b, 0)?;
@@ -260,6 +260,14 @@ impl Fonts {
         self.cache.put(key, g, n).unwrap_or_default()
     }
 }
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn fallback_draws_uppercase_sharp_s() {
+    let _session = crate::budget::reader_session();
+    let mut fonts = Fonts::new();
+    assert!(fonts.glyph('ẞ', 16, 0).img.data.iter().any(|&v| v > 0));
+}
+
 pub const LIGHT: [u32; 12] = [
     0xffffff, 0xf5f7f8, 0x243342, 0x627284, 0xdfe6ea, 0x08776f, 0xe0f2ee, 0x177443, 0x9a3651,
     0xf8eef1, 0xffe59b, 0x6950a6,

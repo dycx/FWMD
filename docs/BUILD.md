@@ -16,7 +16,7 @@ cargo test --release --locked -- --include-ignored --nocapture
 ./target/release/moread corpus/mixed-01.md corpus/small.md
 ```
 
-生成器拒绝覆盖非空目录。复用现有语料时跳过生成步骤，另存一份时更换输出路径。默认生成 5 份十万行文件，加 `--large` 还会生成九个大小边界文件，至少准备 1.5 GB 可用磁盘。生成器仅使用 Rust 标准库，含确定性 PNG、FNV-1a 清单和异常路径样例。完整测试读取本地 Cargo 缓存中锁定的 pulldown-cmark 测试语料，以及从仓库内 `test_md.zip` 解出的样本。解压仅用于开发回归，直接运行阅读器时打开解压后的 Markdown 文件。
+可用 `cargo run --manifest-path tools/Cargo.toml --locked --release -- corpus --verify` 逐项读取已生成的文件，检查字节数、LF、FNV-1a 和十万行文件范围。生成器拒绝覆盖非空目录。复用现有语料时跳过生成步骤，另存一份时更换输出路径。默认生成 5 份十万行文件，加 `--large` 还会生成九个大小边界文件，至少准备 1.5 GB 可用磁盘。生成器仅使用 Rust 标准库，含确定性 PNG、FNV-1a 清单和异常路径样例。完整测试读取本地 Cargo 缓存中锁定的 pulldown-cmark 测试语料，以及从仓库内 `test_md.zip` 解出的样本。解压仅用于开发回归，直接运行阅读器时打开解压后的 Markdown 文件。
 
 ```sh
 scripts/bench.sh
@@ -37,7 +37,7 @@ scripts/idle-macos.sh
 scripts/check-corpus.sh /path/to/mmd
 ```
 
-[测试代码](../src/layout/corpus.rs)逐项输出解析器 HTML 与可见字形文字对比，另对目录下的 Markdown 文件进行双栏宽排版检查。差异明细保存在 `runs/mmd/diff.tsv`，深浅两套截图保存在同目录。这些文件可能包含原文，不会提交到 Git。外部规范集未随仓库分发。没有设置 `MOREAD_MMD` 时两项外部数据测试会跳过读取。独立测试脚本会检查数据路径，并单独启动流程图冷测进程。
+[测试代码](../src/layout/corpus.rs)保留逐字节 HTML 与可见字形对比，另按数据集分别检查规范化标签、属性和正文，记录到 `runs/mmd/profile.tsv`。测试强制核对 652 条 CommonMark 结构、11 条 GFM 自动链接的实际点击目标和 1 条 tagfilter。详情见[1.0 验证范围](V1.md)。对目录下的 Markdown 文件进行双栏宽排版检查。差异明细保存在 `runs/mmd/diff.tsv`，深浅两套截图保存在同目录。这些文件可能包含原文，不会提交到 Git。外部规范集未随仓库分发。没有设置 `MOREAD_MMD` 时两项外部数据测试会跳过读取。独立测试脚本会检查数据路径，并单独启动流程图冷测进程。
 
 ## 交叉编译 Windows
 
@@ -53,7 +53,16 @@ cargo fetch --locked --target x86_64-pc-windows-msvc
 scripts/windows.sh --offline
 ```
 
-构建产物为 `dist/MoRead.exe`。脚本配置静态 CRT、验证 x64 GUI PE 和导入表，输出单个 EXE 和 SHA-256。编译器自带的 rust-lld 与 LLVM 工具可在此工程使用。build.rs 生成原生图标、PerMonitorV2 清单、长路径声明和许可文本资源。Windows 端无构建依赖。软件未签名。
+构建产物为 `dist/MoRead.exe`。脚本配置静态 CRT、验证 x64 GUI PE 和导入表，输出单个 EXE 和 SHA-256。编译器自带的 rust-lld 与 LLVM 工具可在此工程使用。build.rs 生成原生图标、版本信息、PerMonitorV2 清单、长路径声明和许可文本资源。Windows 端无构建依赖。软件未签名。
+
+## 生成离线验收包
+
+```sh
+scripts/package-windows.sh --offline
+(cd dist && shasum -a 256 -c SHA256SUMS.txt)
+```
+
+这个脚本重建阅读器和独立的 Rust 语料工具，验证 PE 架构、子系统、延迟导入与运行库，再用 `zip`、`unzip` 和 `shasum` 打包校验。输出在 `dist/`。固定归档文件时间，同一组输入可重复打包。重新链接 EXE 后须重新核对摘要。发布前将产品版本、清单、验收脚本与 README 同步，更新[Windows 离线指南](WINDOWS_ACCEPTANCE.md)。脚本不会创建标签或发布 Release。
 
 应用内标识和 Windows 图标共用 [Rust 绘制函数](../src/icon.rs)。常规构建直接嵌入 [多尺寸 ICO](../assets/MoRead.ico)。修改图形后，在项目根目录执行以下命令重新生成，并检查各尺寸的像素是否一致。
 

@@ -10,6 +10,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod equiv;
 fn normalize(s: &str) -> String {
     s.chars()
         .filter(|c| !c.is_whitespace() && *c != '•')
@@ -46,7 +47,7 @@ fn reference_text(html: &str) -> String {
     )
 }
 
-fn pairs(file: &Path) -> Vec<(String, String)> {
+fn pairs(file: &Path) -> Vec<(String, String, String)> {
     let input = fs::read_to_string(file).unwrap().replace("\r\n", "\n");
     if file.extension().unwrap() == "json" {
         let rows: Vec<serde_json::Value> = serde_json::from_str(&input).unwrap();
@@ -56,6 +57,7 @@ fn pairs(file: &Path) -> Vec<(String, String)> {
                 (
                     r["markdown"].as_str().unwrap().to_owned(),
                     r["html"].as_str().unwrap().to_owned(),
+                    String::new(),
                 )
             })
             .collect();
@@ -91,12 +93,102 @@ fn pairs(file: &Path) -> Vec<(String, String)> {
             }
             panic!("unterminated example in {file:?}")
         };
-        cases.push((until("."), until(close)));
+        let tags = line.split_once(" example").map_or("", |(_, t)| t).trim();
+        cases.push((until("."), until(close), tags.to_owned()));
     }
     cases
 }
 
+// Independent parser profiles. Reader output always uses product settings.
+fn profile(name: &str, tags: &str) -> Options {
+    if name.starts_with("commonmark-") {
+        return Options::empty();
+    }
+    if name.starts_with("cmark-") && !name.contains("extensions") {
+        return tags.split_whitespace().fold(Options::empty(), |o, t| {
+            o | match t {
+                "footnotes" => Options::ENABLE_FOOTNOTES,
+                "table" => Options::ENABLE_TABLES,
+                "strikethrough" => Options::ENABLE_STRIKETHROUGH,
+                _ => Options::empty(),
+            }
+        });
+    }
+    if name.contains("extensions") {
+        return Options::ENABLE_TABLES
+            | Options::ENABLE_FOOTNOTES
+            | Options::ENABLE_STRIKETHROUGH
+            | Options::ENABLE_TASKLISTS;
+    }
+    if name.contains("commonmark_extras") {
+        return Options::empty();
+    }
+    Options::ENABLE_SMART_PUNCTUATION | Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH
+}
+
+// The application paints literal text for filtered names. Only this
+// test adapter serializes their leading angle bracket for cmark fixtures.
+fn tagfilter(input: &str) -> String {
+    let mut out = String::new();
+    let mut pos = 0;
+    for (at, _) in input.match_indices('<') {
+        if html::filtered(&input[at..]) {
+            out.push_str(&input[pos..at]);
+            out.push_str("&lt;");
+            pos = at + 1;
+        }
+    }
+    out.push_str(&input[pos..]);
+    out
+}
+fn profiled_html(md: &str, name: &str, tags: &str) -> String {
+    let mut out = String::new();
+    let parser = Parser::new_ext(md, profile(name, tags));
+    let auto = tags.split_whitespace().any(|t| t == "autolink")
+        || name.contains("extensions")
+        || name.contains("linkify");
+    let events = crate::gfm::links(md, parser.into_offset_iter(), auto);
+    let filter = name.contains("extensions") || tags.split_whitespace().any(|v| v == "tagfilter");
+    pulldown_cmark::html::push_html(
+        &mut out,
+        events.map(|(e, _)| match e {
+            E::InlineHtml(s) if filter => E::InlineHtml(tagfilter(&s).into()),
+            E::Html(s) if filter => E::Html(tagfilter(&s).into()),
+            e => e,
+        }),
+    );
+    out
+}
+
+fn body(s: &str) -> String {
+    s.chars().filter(|c| !c.is_whitespace()).collect()
+}
+
+#[test]
+fn generated_markers_are_not_source_text() {
+    let _session = crate::budget::reader_session();
+    let mut d = indexed("1. 一\n2. 二\n\n- [ ] 待办\n\n原文 1. ☑ • ───\n");
+    let mut f = Fonts::new();
+    let mut t = String::new();
+    for i in 0..d.total {
+        t.extend(
+            row(&mut d, i, &mut f, 16, 700)
+                .glyphs
+                .iter()
+                .filter(|m| !m.generated)
+                .map(|m| m.ch),
+        );
+    }
+    assert_eq!(body(&t), "一二待办原文1.☑•───");
+}
 fn examples(root: &Path, fonts: &mut Fonts) {
+    let mut profile_diff = fs::File::create("runs/mmd/profile.tsv").unwrap();
+    let mut all = 0;
+    let mut skipped = 0;
+    let mut semantic = 0;
+    let mut projected = 0;
+    let mut legacy_html = 0;
+    let mut legacy_text = 0;
     let mut diag = fs::File::create("runs/mmd/diff.tsv").unwrap();
     let mut total = 0;
     for name in [
@@ -112,34 +204,99 @@ fn examples(root: &Path, fonts: &mut Fonts) {
         "markdown-it-tables.txt",
     ] {
         let cases = pairs(&root.join(name));
+        let mut covered = (0, 0);
         let mut html_matches = 0;
         let mut visible_matches = 0;
-        for (i, (md, html)) in cases.iter().enumerate() {
+        let (mut used, mut equiv_count, mut text_count) = (0, 0, 0);
+        for (i, (md, html, tags)) in cases.iter().enumerate() {
             let mut actual_html = String::new();
             pulldown_cmark::html::push_html(&mut actual_html, Parser::new_ext(md, OPTIONS));
             html_matches += usize::from(actual_html == *html);
             let expected = reference_text(html);
             let mut actual = String::new();
+            let mut content = String::new();
+            let mut targets = Vec::new();
             let mut d = indexed(md);
             fonts.cache.reset(true);
             for j in 0..d.total {
                 let r = row(&mut d, j, fonts, 16, 750);
                 assert!(r.h > 0, "{name} case {} row {j}", i + 1);
                 actual.push_str(&normalize(&visible(&r)));
+                targets.extend(r.links.iter().map(|l| l.3.clone()));
+                content.extend(r.glyphs.iter().filter(|m| !m.generated).map(|m| m.ch));
             }
             if expected == actual {
                 visible_matches += 1;
             } else {
                 writeln!(diag, "{name}\t{}\t{md:?}\t{expected:?}\t{actual:?}", i + 1).unwrap();
             }
+            // Keep the 1,562 legacy checks (including disabled examples)
+            // above so a diagnostic change cannot masquerade as a fix.
+            if tags.split_whitespace().any(|v| v == "disabled") || html.trim() == "<IGNORE>" {
+                skipped += 1;
+                continue;
+            }
+            used += 1;
+            let expected_tokens = equiv::tokens(html);
+            let reader_expected: String = expected_tokens
+                .iter()
+                .filter_map(|t| match t {
+                    equiv::Token::Text(s) => Some(s.as_str()),
+                    _ => None,
+                })
+                .collect();
+            let compared = profiled_html(md, name, tags);
+            let same = equiv::tokens(&compared) == expected_tokens;
+            let text_ok = body(&content) == body(&reader_expected);
+            if name == "cmark-gfm-spec.txt" && tags == "autolink" {
+                covered.0 += 1;
+                let hrefs: Vec<_> = expected_tokens
+                    .iter()
+                    .filter_map(|t| match t {
+                        equiv::Token::Tag(k, attrs) if k == "a" => {
+                            attrs.iter().find(|a| a.0 == "href").map(|a| a.1.clone())
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                assert!(same && text_ok, "autolink case {}", i + 1);
+                assert_eq!(targets, hrefs, "hit targets case {}", i + 1);
+            }
+            if name == "cmark-gfm-spec.txt" && tags == "tagfilter" {
+                covered.1 += 1;
+                assert!(
+                    same && text_ok && targets.is_empty(),
+                    "filter case {}",
+                    i + 1
+                );
+            }
+            equiv_count += usize::from(same);
+            text_count += usize::from(text_ok);
+            if !same || !text_ok {
+                writeln!(profile_diff,"{name}\t{}\t{tags}\t{same}\t{text_ok}\t{md:?}\t{html:?}\t{compared:?}\t{reader_expected:?}\t{content:?}",i+1).unwrap();
+            }
         }
+        if name == "cmark-gfm-spec.txt" {
+            assert_eq!(covered, (11, 1));
+        }
+        if name.starts_with("commonmark-") {
+            assert_eq!(equiv_count, 652);
+        }
+        all += used;
+        semantic += equiv_count;
+        projected += text_count;
+        legacy_html += html_matches;
+        legacy_text += visible_matches;
+        println!("profile={name} active={used} equivalent={equiv_count} body={text_count}");
         println!(
             "suite={name} examples={} parser_html={html_matches} glyph_text={visible_matches}",
             cases.len()
         );
         total += cases.len();
     }
-    assert_eq!(total, 1562);
+    println!("raw={total} parser_html={legacy_html} glyph_text={legacy_text}");
+    println!("active={all} skipped={skipped} equivalent={semantic} body={projected}");
+    assert_eq!((total, all, skipped), (1562, 1559, 3));
 }
 
 fn documents(dir: &Path, files: &mut Vec<PathBuf>) {

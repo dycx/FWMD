@@ -149,6 +149,7 @@ pub const CONT: u16 = 14;
 pub const FOOT: u16 = 15;
 pub const IN_COMMENT: u16 = 16;
 pub struct Structure {
+    pub notes: crate::notes::Notes,
     pub toc: Records,
     pub refs: Records,
     pub rows: Records,
@@ -156,11 +157,18 @@ pub struct Structure {
     pub estimates: Vec<i64>,
 }
 fn hash(s: &str) -> u32 {
-    s.trim()
-        .to_uppercase()
-        .split_whitespace()
-        .flat_map(str::bytes)
-        .fold(2166136261, |h, x| (h ^ x as u32).wrapping_mul(16777619))
+    // Match pulldown-cmark's UniCase label lookup. NBSP is content.
+    let mut state = 2166136261u32;
+    for word in s.split_ascii_whitespace() {
+        for b in unicase::UniCase::new(word)
+            .to_folded_case()
+            .bytes()
+            .chain([0])
+        {
+            state = (state ^ b as u32).wrapping_mul(16777619);
+        }
+    }
+    state
 }
 impl Structure {
     // Share the bounded reference table and its session spill file. Only
@@ -214,6 +222,9 @@ impl Structure {
         }
         let mut depth = 0;
         for (event, range) in parser.into_offset_iter() {
+            if let Event::FootnoteReference(ref label) = event {
+                self.notes.record(label, base + range.start as u32, false);
+            }
             if matches!(event, Event::End(_)) {
                 depth -= 1;
                 continue;
@@ -292,6 +303,7 @@ impl Structure {
                     continue;
                 }
                 Event::Start(Tag::FootnoteDefinition(name)) => {
+                    self.notes.record(&name, b.at, true);
                     b.kind = FOOT;
                     b.aux = hash(&format!("^{name}"));
                     self.refs.reference(b)?;
@@ -314,6 +326,7 @@ impl Structure {
         let big = src.stamp.tier() > 1;
         let start = prologue(src)?;
         let mut s = Self {
+            notes: Default::default(),
             toc: Records::new(if big { 4096 } else { 16384 }),
             refs: Records::new(4096),
             rows: Records::new(if big { 4096 } else { 131072 }),
@@ -330,6 +343,7 @@ impl Structure {
                 return Ok(s);
             }
             s = Self {
+                notes: Default::default(),
                 toc: Records::new(16384),
                 refs: Records::new(4096),
                 rows: Records::new(131072),
@@ -350,7 +364,7 @@ impl Structure {
         let mut ordered = None::<(u8, u32)>;
         scan(
             src,
-            |offset, line| {
+            |offset, line, possible_notes| {
                 if offset >= next && s.rows.n >= 2 {
                     publish(&mut s, offset)?;
                     next = offset + 16_000_000;
@@ -366,6 +380,11 @@ impl Structure {
                     !line.ends_with('\n') && offset + (line.len() as u64) < src.stamp.len;
                 let at = offset as u32;
                 let len = line.len() as u32;
+                // GFM note labels cannot span newlines. Collect only
+                // candidates here; definitions may arrive in a later page.
+                if possible_notes && fence.is_none() && inline >> 6 == 0 && line.contains("[^") {
+                    s.notes.references(line, at);
+                }
                 // ASCII alphabetic starts cannot introduce a block marker,
                 // a definition, a delimiter row, or a blank. Keep the same
                 // inline state and split limits as the general path.
@@ -581,6 +600,7 @@ impl Structure {
                     }
                     s.refs.reference(b)?;
                     if foot {
+                        s.notes.record(&label[1..], at, true);
                         s.push(b)?
                     }
                     return Ok(());
@@ -662,27 +682,15 @@ pub fn definition(src: &Source, refs: &mut Records, name: &str) -> Option<String
     while n > 0 {
         let b = refs.get((n - 1) as usize);
         n = b.aux;
-        if b.kind == ANCHOR || b.lines != (key >> 16) as u16 {
+        if b.kind != 0 || b.lines != (key >> 16) as u16 {
             continue;
         }
         let text = String::from_utf8(src.read(b.at as u64, b.len as usize).ok()?).ok()?;
         let parser = pulldown_cmark::Parser::new(&text);
+        // Never reinterpret rejected labels or malformed destinations with
+        // a more permissive split. Keep the earliest matching definition.
         if let Some(def) = parser.reference_definitions().get(name) {
             result = Some(def.dest.to_string());
-            continue;
-        }
-        let (label, url) = text.trim().strip_prefix('[')?.split_once("]:")?;
-        if label
-            .to_uppercase()
-            .split_whitespace()
-            .eq(name.to_uppercase().split_whitespace())
-        {
-            let dest = url
-                .trim()
-                .strip_prefix('<')
-                .and_then(|u| u.split_once('>').map(|(d, _)| d))
-                .or_else(|| url.split_whitespace().next())?;
-            result = Some(dest.to_owned());
         }
     }
     result

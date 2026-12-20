@@ -74,6 +74,7 @@ pub fn font_path(family: usize) -> PathBuf {
             "Menlo.ttc",
             "Hiragino Sans GB.ttc",
             "STHeiti Light.ttc",
+            "SFNS.ttf",
         ],
     );
     #[cfg(windows)]
@@ -85,6 +86,7 @@ pub fn font_path(family: usize) -> PathBuf {
             "consola.ttf",
             "msyh.ttc",
             "simsun.ttc",
+            "seguisym.ttf",
         ],
     );
     Path::new(&root).join(files[family])

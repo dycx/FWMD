@@ -192,9 +192,73 @@ fn png() -> Vec<u8> {
     chunk(&mut out, b"IEND", &[]);
     out
 }
+fn verify(dir: &Path) -> io::Result<()> {
+    use std::io::Read;
+    let contents = fs::read_to_string(dir.join("manifest.tsv"))?;
+    let mut rows = contents.lines();
+    if rows.next() != Some("name\tbytes\tLF\tfnv1a64") || rows.clone().next().is_none() {
+        return Err(io::Error::other("missing manifest rows"));
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut buf = [0u8; 65536];
+    for line in rows {
+        let values: Vec<_> = line.split('\t').collect();
+        let name = values[0];
+        if values.len() != 4
+            || name.is_empty()
+            || name.starts_with('.')
+            || !name
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"_-.".contains(&c))
+            || !seen.insert(name)
+        {
+            return Err(io::Error::other("invalid manifest entry"));
+        }
+        let mut f = File::open(dir.join(name))?;
+        let (mut hash, mut len, mut lf) = (14695981039346656037, 0, 0);
+        loop {
+            let n = f.read(&mut buf)?;
+            if n == 0 {
+                break;
+            }
+            hash = digest(hash, &buf[..n]);
+            len += n;
+            lf += buf[..n].iter().filter(|&&v| v == 10).count();
+        }
+        if format!("{name}\t{len}\t{lf}\t{hash:016x}") != line
+            || (name.starts_with("mixed-")
+                && name != "mixed-256.md"
+                && (lf != 100000 || !(10_000_000..=16_000_000).contains(&len)))
+        {
+            return Err(io::Error::other(format!("verification failed: {name}")));
+        }
+    }
+    println!("verified_files={}", seen.len());
+    Ok(())
+}
+#[test]
+fn detect_changed_sample() {
+    let dir = env::temp_dir().join(format!("moread-verify-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let manifest = dir.join("manifest.tsv");
+    let mut out = File::create_new(&manifest).unwrap();
+    writeln!(out, "name\tbytes\tLF\tfnv1a64").unwrap();
+    emit(&dir, &mut out, "check.md", b"hello\n", 6).unwrap();
+    drop(out);
+    verify(&dir).unwrap();
+    let sample = dir.join("check.md");
+    fs::write(&sample, "other\n").unwrap();
+    assert!(verify(&dir).is_err());
+    fs::remove_file(sample).unwrap();
+    fs::remove_file(manifest).unwrap();
+    fs::remove_dir(dir).unwrap();
+}
 fn main() -> io::Result<()> {
     let a: Vec<_> = env::args().collect();
     let dir = Path::new(a.get(1).map(String::as_str).unwrap_or("corpus"));
+    if a.get(2).is_some_and(|v| v == "--verify") {
+        return verify(dir);
+    }
     fs::create_dir_all(dir)?;
     if dir.read_dir()?.next().is_some() {
         return Err(io::Error::other("output directory is not empty"));
@@ -203,6 +267,7 @@ fn main() -> io::Result<()> {
     writeln!(out, "name\tbytes\tLF\tfnv1a64")?;
     let mut save = |name: &str, v: &[u8]| emit(dir, &mut out, name, v, v.len());
     save("local.png", &png())?;
+    save("acceptance.md", include_bytes!("../acceptance.md"))?;
     save("small.md", (intro(0) + END).as_bytes())?;
     save("plain.md", "普通文档\n\nOffline text.\n".as_bytes())?;
     for id in 1..=a

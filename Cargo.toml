@@ -1,6 +1,6 @@
 [package]
 name = "moread"
-version = "0.1.0"
+version = "1.0.0"
 edition = "2024"
 publish = false
 
@@ -13,6 +13,7 @@ rfd = {version="0.15",default-features=false}
 arboard = {version="3",default-features=false}
 lru = "0.16"
 memchr = "2"
+unicase = "2.10"
 tempfile = "3"
 libc = "0.2"
 memmap2 = "0.9"

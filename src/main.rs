@@ -1,10 +1,12 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 mod budget;
+mod gfm;
 mod html;
 mod icon;
 mod index;
 mod layout;
 mod media;
+mod notes;
 mod paint;
 mod platform;
 mod search;
@@ -44,6 +46,7 @@ struct Tab {
     hit: usize,
     dirty: bool,
     sample: Vec<u8>,
+    saved_stamp: Option<source::Stamp>,
 }
 struct Reader {
     hits: search::Hits,
@@ -102,15 +105,48 @@ impl Default for Reader {
 impl Reader {
     fn save(&mut self) {
         if let (Some(t), Some(doc)) = (self.tabs.get_mut(self.active), &mut self.doc) {
-            let (off, b) = doc.block(self.first);
+            let (off, _) = doc.block(self.first);
+            t.saved_stamp = Some(doc.src.stamp);
             t.anchor = off;
             t.delta = self.delta;
             t.sample = self
                 .fonts
                 .cache
-                .bytes(&doc.src, off, b.len.min(160) as usize)
+                .bytes(
+                    &doc.src,
+                    off,
+                    doc.src.stamp.len.saturating_sub(off).min(160) as usize,
+                )
                 .unwrap_or_default()
         }
+    }
+    fn restore_document(&mut self, mut doc: Doc) {
+        let t = &mut self.tabs[self.active];
+        let mut anchor = t.anchor;
+        if !t.sample.is_empty() && t.saved_stamp != Some(doc.src.stamp) {
+            // Include the following text so a short repeated heading has
+            // context. For an unchanged file the exact byte wins without IO.
+            let base = anchor.saturating_sub(128000).min(doc.src.stamp.len);
+            let n = (doc.src.stamp.len - base).min(256000) as usize;
+            if let Ok(bytes) = doc.src.read(base, n) {
+                for sample in [t.sample.as_slice(), &t.sample[..t.sample.len().min(32)]] {
+                    if let Some(v) = memchr::memmem::find_iter(&bytes, sample)
+                        .min_by_key(|k| (base + *k as u64).abs_diff(anchor))
+                    {
+                        anchor = base + v as u64;
+                        break;
+                    }
+                }
+            }
+        }
+        self.first = doc.locate(anchor);
+        self.delta = t.delta;
+        self.jump = None;
+        self.manual = false;
+        self.hit.clear();
+        t.dirty = false;
+        self.doc = Some(doc);
+        self.reset();
     }
     fn reset(&mut self) {
         self.fonts
@@ -571,7 +607,7 @@ impl App {
                 let done = !doc.partial();
                 // Same scanner, immutable prefix. Preserve the top row and
                 // intra-row pixel offset instead of a second fuzzy search.
-                if self.r.doc.as_ref().unwrap().waiting_for_refs {
+                if self.r.doc.as_ref().unwrap().waiting_for_refs || doc.notes.allocated() > 0 {
                     self.r.fonts.cache.invalidate_rows();
                 }
                 if done && let Some(pct) = self.pending_seek.take() {
@@ -583,27 +619,11 @@ impl App {
                     self.query(false)
                 }
             }
-            Ok(mut doc) => {
+            Ok(doc) => {
                 if self.r.doc.is_some() {
                     self.r.save()
                 }
-                let t = &mut self.r.tabs[self.r.active];
-                let mut anchor = t.anchor;
-                if !t.sample.is_empty() && anchor > 0 {
-                    let base = anchor.saturating_sub(128000).min(doc.src.stamp.len);
-                    let n = (doc.src.stamp.len - base).min(256000) as usize;
-                    if let Ok(bytes) = doc.src.read(base, n)
-                        && let Some(v) = memchr::memmem::find_iter(&bytes, &t.sample)
-                            .min_by_key(|k| (base + *k as u64).abs_diff(anchor))
-                    {
-                        anchor = base + v as u64
-                    }
-                }
-                self.r.first = doc.locate(anchor);
-                self.r.delta = t.delta;
-                t.dirty = false;
-                self.r.doc = Some(doc);
-                self.r.reset();
+                self.r.restore_document(doc);
                 self.query(true);
                 if let Some(w) = &self.window {
                     w.set_ime_allowed(self.find_open())
@@ -630,6 +650,10 @@ impl App {
     }
     fn activate(&mut self, k: usize) {
         self.watch();
+        self.select = false;
+        self.r.drag = false;
+        self.r.sizing = false;
+        self.r.hit.clear();
         self.r.hits = Default::default();
         self.r.jump = None;
         self.pending_seek = None;
@@ -957,6 +981,8 @@ impl ApplicationHandler<Msg> for App {
                 }
                 if reload {
                     self.r.save();
+                    self.r.hits = Default::default();
+                    self.r.jump = None;
                     if let Some(s) = &self.search {
                         s.send(None)
                     }
@@ -976,7 +1002,13 @@ impl ApplicationHandler<Msg> for App {
                 self.r.hits = hits;
                 let t = &mut self.r.tabs[self.r.active];
                 if t.hit >= self.r.hits.count {
-                    t.hit = 0
+                    t.hit = 0;
+                    // A reload may have removed the selected window of
+                    // matches. Fetch the first page before navigating.
+                    if self.r.hits.count > 0 && self.r.hits.at(0).is_none() {
+                        self.query(self.restore);
+                        return;
+                    }
                 }
                 if !self.restore {
                     self.go(0)
@@ -1181,6 +1213,14 @@ impl ApplicationHandler<Msg> for App {
                             {
                                 platform::copy(&t)
                             }
+                        } else if let Some(off) = url
+                            .strip_prefix("\0note:")
+                            .and_then(|v| v.parse::<u64>().ok())
+                        {
+                            self.r.first = doc.locate(off);
+                            self.r.jump = Some(off);
+                            self.r.delta = 0;
+                            self.r.manual = false;
                         } else if let Some(name) = url.strip_prefix('#') {
                             if let Some(i) = doc.fragment(name) {
                                 self.r.first = i;
@@ -1580,6 +1620,23 @@ mod checks {
         snapshot_views(&mut r, "runs/preview.png", "runs/dark.png");
     }
     #[test]
+    #[ignore = "generate the offline Windows visual check"]
+    fn acceptance_snapshot() {
+        let _session = crate::budget::reader_session();
+        let path = PathBuf::from("tools/acceptance.md").canonicalize().unwrap();
+        let mut r = Reader::default();
+        r.doc = Some(Doc::new(Source::open(&path).unwrap(), || false).unwrap());
+        r.tabs.push(Tab {
+            name: "acceptance.md".into(),
+            path,
+            ..Default::default()
+        });
+        for (i, fragment) in ["引用与列表", "引用、脚注与-html"].iter().enumerate() {
+            r.first = r.doc.as_mut().unwrap().fragment(fragment).unwrap();
+            snapshot_views(&mut r, &format!("runs/a{i}.png"), &format!("runs/b{i}.png"));
+        }
+    }
+    #[test]
     #[ignore = "extract test_md.zip as documented in README.md"]
     fn html_snapshot() {
         let _session = crate::budget::reader_session();
@@ -1807,6 +1864,61 @@ mod more {
                 }
             }
         }
+    }
+    #[test]
+    fn distinct_tab_positions_queries_and_changed_text() {
+        let _session = crate::budget::reader_session();
+        let dir = tempfile::tempdir().unwrap();
+        let mut reader = Reader::default();
+        for k in 0..20 {
+            let path = dir.path().join(format!("资料 {k}.md"));
+            let text = format!(
+                "{}# 重名标题\n\n{}\n\n# 重名标题\n\n唯一标记 {k} {}\n",
+                "前文\n\n".repeat(20 + k),
+                "a".repeat(200),
+                "文".repeat(200)
+            );
+            std::fs::write(&path, text).unwrap();
+            reader.tabs.push(Tab {
+                path,
+                find: true,
+                query: format!("唯一标记 {k} "),
+                ..Default::default()
+            });
+        }
+        let open = |r: &mut Reader, k: usize| {
+            r.active = k;
+            let src = Source::open(&r.tabs[k].path).unwrap();
+            r.hits = search::find(&src, &r.tabs[k].query, 0, || false).unwrap();
+            assert_eq!(r.hits.count, 1);
+            r.restore_document(Doc::new(src, || false).unwrap());
+        };
+        for k in 0..20 {
+            open(&mut reader, k);
+            reader.first = reader.doc.as_ref().unwrap().total - 2;
+            reader.delta = k as i32;
+            reader.save();
+            reader.doc = None;
+        }
+        for step in 0..200 {
+            let k = step * 7 % 20;
+            open(&mut reader, k);
+            assert_eq!(reader.first, reader.doc.as_ref().unwrap().total - 2);
+            assert_eq!(reader.delta, k as i32);
+            let tab = &reader.tabs[k];
+            assert_eq!(
+                reader.hits.at(tab.hit),
+                Some(tab.anchor + "# 重名标题\n\n".len() as u64)
+            );
+            reader.save();
+            reader.doc = None;
+        }
+        let p = &reader.tabs[7].path;
+        let old = std::fs::read_to_string(p).unwrap();
+        std::fs::write(p, format!("{}{}", "插入段落\n\n".repeat(42), old)).unwrap();
+        open(&mut reader, 7);
+        assert_eq!(reader.first, reader.doc.as_ref().unwrap().total - 2);
+        assert_eq!(reader.delta, 7);
     }
     #[test]
     fn retained_pixels() {

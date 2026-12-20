@@ -11,6 +11,65 @@ fn resource(buf: &mut Vec<u8>, kind: u16, id: u16, data: &[u8]) {
         buf.push(0)
     }
 }
+// Windows Explorer reads VERSIONINFO independently of the manifest.
+// String lengths count UTF-16 units. Binary lengths count bytes.
+fn wide(text: &str) -> Vec<u8> {
+    text.encode_utf16()
+        .chain([0])
+        .flat_map(u16::to_le_bytes)
+        .collect()
+}
+fn version_node(key: &str, text: bool, value: &[u8], children: &[Vec<u8>]) -> Vec<u8> {
+    let mut buf = vec![0, 0];
+    let len = if text { value.len() / 2 } else { value.len() };
+    buf.extend(u16::try_from(len).unwrap().to_le_bytes());
+    buf.extend(u16::from(text).to_le_bytes());
+    buf.extend(wide(key));
+    for part in std::iter::once(value).chain(children.iter().map(Vec::as_slice)) {
+        while buf.len() % 4 != 0 {
+            buf.push(0);
+        }
+        buf.extend(part);
+    }
+    let size = u16::try_from(buf.len()).unwrap();
+    buf[..2].copy_from_slice(&size.to_le_bytes());
+    buf
+}
+fn version_info() -> Vec<u8> {
+    let version = env!("CARGO_PKG_VERSION");
+    let hi = (env!("CARGO_PKG_VERSION_MAJOR").parse::<u32>().unwrap() << 16)
+        | env!("CARGO_PKG_VERSION_MINOR").parse::<u32>().unwrap();
+    let lo = env!("CARGO_PKG_VERSION_PATCH").parse::<u32>().unwrap() << 16;
+    let fixed: Vec<_> = [
+        0xfeef04bd, 0x10000, hi, lo, hi, lo, 0x3f, 0, 0x40004, 1, 0, 0, 0,
+    ]
+    .into_iter()
+    .flat_map(u32::to_le_bytes)
+    .collect();
+    let strings: Vec<_> = [
+        ("ProductName", "墨阅 · MoRead"),
+        ("FileDescription", "MoRead Offline Markdown Reader"),
+        ("FileVersion", version),
+        ("ProductVersion", version),
+        ("InternalName", "MoRead"),
+        ("OriginalFilename", "MoRead.exe"),
+    ]
+    .into_iter()
+    .map(|(k, v)| version_node(k, true, &wide(v), &[]))
+    .collect();
+    let table = version_node("040904B0", true, &[], &strings);
+    let lang = version_node("Translation", false, &[9, 4, 0xb0, 4], &[]);
+    version_node(
+        "VS_VERSION_INFO",
+        false,
+        &fixed,
+        &[
+            version_node("StringFileInfo", true, &[], &[table]),
+            version_node("VarFileInfo", true, &[], &[lang]),
+        ],
+    )
+}
+
 fn main() {
     println!("cargo:rerun-if-changed=MoRead.manifest");
     if env::var("CARGO_CFG_TARGET_OS").unwrap() != "windows" {
@@ -19,7 +78,12 @@ fn main() {
     println!("cargo:rerun-if-changed=licenses");
     let mut r = vec![];
     resource(&mut r, 0, 0, &[]);
+    assert!(
+        include_str!("MoRead.manifest")
+            .contains(&format!("version=\"{}.0\"", env!("CARGO_PKG_VERSION")))
+    );
     resource(&mut r, 24, 1, include_bytes!("MoRead.manifest"));
+    resource(&mut r, 16, 1, &version_info());
     let notices = concat!(
         include_str!("vendor/mermaid/LICENSE"),
         "\n",

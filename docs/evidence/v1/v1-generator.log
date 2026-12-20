@@ -1,0 +1,10 @@
+   Compiling moread-corpus v1.0.0
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.24s
+     Running unittests src/main.rs (tools/target/debug/build/moread-corpus/5ebbad8af250e970/out/moread_corpus-5ebbad8af250e970)
+
+running 3 tests
+test same_body_only_definition_offsets_differ ... ok
+test detect_changed_sample ... ok
+test deterministic ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s

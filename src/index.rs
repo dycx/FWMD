@@ -174,6 +174,7 @@ pub struct Doc {
     pub tree: Tree,
     pub total: usize,
     pub refs: Records,
+    pub notes: crate::notes::Notes,
     pub toc: Records,
     pub heights: Vec<i32>,
     pub indexed: u64,
@@ -220,6 +221,7 @@ impl Doc {
             tree,
             total,
             refs: a.refs.snapshot()?,
+            notes: a.notes.clone().numbered(),
             toc,
             heights: Vec::new(),
             indexed,
@@ -256,6 +258,7 @@ impl Doc {
                 groups: vec![],
                 tree: Tree::default(),
                 refs: Records::new(1),
+                notes: Default::default(),
                 toc: Records::new(1),
                 heights: vec![],
             });
@@ -293,6 +296,7 @@ impl Doc {
             groups: a.groups,
             tree,
             refs: a.refs,
+            notes: a.notes.numbered(),
             toc: a.toc,
             total,
             heights: if tier == 1 && total <= 131072 {
@@ -434,7 +438,8 @@ fn prefix() {
 
 impl Doc {
     pub fn index_bytes(&self) -> usize {
-        self.refs.buckets.capacity() * 4
+        self.notes.allocated()
+            + self.refs.buckets.capacity() * 4
             + self.groups.capacity() * 8
             + self.tree.0.capacity() * 8
             + self.heights.capacity() * 4
@@ -560,6 +565,14 @@ fn incremental_and_whole_indexes_agree_on_different_page_boundaries() {
     assert_eq!(streamed.tree.0, whole.tree.0);
     assert_eq!(streamed.toc.n, 100);
     assert_eq!(streamed.refs.n, 2);
+    for doc in [&streamed, &whole] {
+        let note = doc.notes.get("f").unwrap();
+        assert_eq!(note.number, 1);
+        assert_eq!(
+            note.destination(true),
+            Some(piece.find("[^f]").unwrap() as u32)
+        );
+    }
     for (a, b) in [
         (&mut streamed.rows, &mut whole.rows),
         (&mut streamed.toc, &mut whole.toc),

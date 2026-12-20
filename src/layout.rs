@@ -6,7 +6,7 @@ use std::rc::Rc;
 pub const OPTIONS: Options = Options::from_bits_retain(
     Options::ENABLE_TABLES.bits()
         | Options::ENABLE_STRIKETHROUGH.bits()
-        | Options::ENABLE_OLD_FOOTNOTES.bits()
+        | Options::ENABLE_FOOTNOTES.bits()
         | Options::ENABLE_TASKLISTS.bits()
         | Options::ENABLE_GFM.bits()
         | Options::ENABLE_MATH.bits(),
@@ -17,6 +17,8 @@ const HEAD: [[u32; 6]; 2] = [
 ];
 #[derive(Clone, Copy)]
 struct Mark {
+    #[cfg(test)]
+    generated: bool,
     gid: u16,
     ch: char,
     x: i32,
@@ -133,7 +135,24 @@ impl Flow<'_> {
         let old_y = self.y;
         self.nl();
         let left = self.left as f32;
-        if !ch.is_ascii_graphic() || matches!(self.r.kind, CODE | CONT | IN_COMMENT) {
+        if matches!(self.r.kind, CODE | CONT | IN_COMMENT) {
+            return left;
+        }
+        // Keep CJK closing punctuation with its preceding ideograph within
+        // this text run. Never move marks across hit targets or styles.
+        if "。，、；：？！）》」』】".contains(ch)
+            && let Some(prev) = self.r.glyphs[start..].last_mut()
+            && prev.y == old_y
+            && ('\u{3400}'..='\u{9fff}').contains(&prev.ch)
+            && prev.x > self.left
+            && pen - prev.x as f32 + dx <= (self.right - self.left) as f32
+        {
+            let advance = pen - prev.x as f32;
+            prev.x = self.left;
+            prev.y = self.y;
+            return left + advance;
+        }
+        if !ch.is_ascii_graphic() {
             return left;
         }
         let run = &mut self.r.glyphs[start..];
@@ -171,6 +190,8 @@ impl Flow<'_> {
                     pen = self.wrap(start, ch, pen, advance);
                 }
                 self.r.glyphs.push(Mark {
+                    #[cfg(test)]
+                    generated: false,
                     gid: g.glyph_id as u16,
                     ch,
                     x: (pen + p.x_offset as f32 * scale).round() as i32,
@@ -199,6 +220,8 @@ impl Flow<'_> {
                 self.x = self.wrap(start, ch, self.x as f32, dx as f32) as i32;
             }
             self.r.glyphs.push(Mark {
+                #[cfg(test)]
+                generated: false,
                 gid: 0,
                 ch,
                 x: self.x,
@@ -251,13 +274,13 @@ impl Flow<'_> {
         let mut s = source;
         let mut strong = false;
         while !s.is_empty() {
-            if styles.comment || s.starts_with("<!--") {
-                if let Some((_, rest)) = s.split_once("-->") {
-                    styles.comment = false;
+            if let Some(stop) = styles.skip_until.or_else(|| html::directive(s)) {
+                if let Some((_, rest)) = s.split_once(stop) {
+                    styles.skip_until = None;
                     s = rest;
                     continue;
                 }
-                styles.comment = true;
+                styles.skip_until = Some(stop);
                 break;
             }
             self.at = base.saturating_add((source.len() - s.len()) as u16);
@@ -275,6 +298,11 @@ impl Flow<'_> {
                 break;
             };
             let tag = &s[..s.len() - rest.len()];
+            if html::filtered(tag) {
+                self.text(tag, self.color, self.style);
+                s = rest;
+                continue;
+            }
             if let Some(inline) = html::inline(tag) {
                 match inline {
                     Inline::Break => self.nl(),
@@ -286,16 +314,15 @@ impl Flow<'_> {
             }
             match key.to_ascii_lowercase().as_str() {
                 "img" => {
-                    if self.x > self.left {
-                        self.x += self.size;
-                    }
-                    let label = html::alt(attrs).filter(|v| !v.is_empty()).unwrap_or("图片");
-                    if let Some(value) = html::alt(attrs) {
+                    if let Some(value) = html::alt(attrs).filter(|v| !v.is_empty()) {
+                        if self.x > self.left {
+                            self.x += self.size;
+                        }
                         self.at = self
                             .at
                             .saturating_add((value.as_ptr() as usize - s.as_ptr() as usize) as u16);
+                        self.text(value, 5, 1);
                     }
-                    self.text(label, 5, 1);
                 }
                 "hr" => self.nl(),
                 "tr" | "p" | "summary" | "div" => {
@@ -324,7 +351,8 @@ impl Flow<'_> {
                 "!doctype" => {}
                 "details" | "/details" | "/p" | "/div" | "table" | "/table" | "tbody"
                 | "/tbody" | "thead" | "/thead" | "/td" | "/tr" | "center" | "/center" => {}
-                _ => self.text(&s[..s.len() - rest.len()], self.color, self.style),
+                _ if html::wrapper(key) => {}
+                _ => self.text(tag, self.color, self.style),
             }
             s = rest;
         }
@@ -337,26 +365,77 @@ impl Flow<'_> {
         }
         self.x = self.left;
     }
+    fn generated(&mut self, s: &str, color: u8, style: u8) {
+        #[cfg(test)]
+        let start = self.r.glyphs.len();
+        self.text(s, color, style);
+        #[cfg(test)]
+        for glyph in &mut self.r.glyphs[start..] {
+            glyph.generated = true;
+        }
+    }
     fn list_marker(&mut self, number: Option<u64>, task: Option<bool>) {
         let start = self.x;
         if let Some(checked) = task {
-            self.text(
+            self.generated(
                 if checked { "☑" } else { "☐" },
                 if checked { 7 } else { 3 },
                 1,
             );
             self.x = start + self.size * 5 / 4;
         } else if let Some(n) = number {
-            self.text(&format!("{n}. "), 5, 0);
+            self.generated(&format!("{n}. "), 5, 0);
         } else {
-            self.text("•", 5, 32);
+            self.generated("•", 5, 32);
             self.x = start + self.size;
         }
         // Continuation lines align with the body, even for checked items.
         self.left = self.x.min((self.right - self.size * 2).max(0));
     }
+    fn note(&mut self, note: &crate::notes::Note, back: bool) {
+        let start = self.r.glyphs.len();
+        let size = self.size;
+        if !back {
+            self.size = (size * 3 / 4).max(8);
+        }
+        let label = if back {
+            format!("{}. ", note.number)
+        } else {
+            note.number.to_string()
+        };
+        if back {
+            self.generated(&label, 11, 1)
+        } else {
+            self.text(&label, 11, 1)
+        }
+        self.size = size;
+        if let Some(off) = note.destination(back)
+            && let Some(m) = self.r.glyphs.get(start)
+            && self.r.links.len() < 4096
+            && self.destinations + 32 <= 256 * 1024
+        {
+            self.r
+                .links
+                .push((m.x, m.y, self.x, format!("\0note:{off}")));
+            self.destinations += 32;
+        }
+    }
     fn markdown(&mut self, t: &str, doc: &mut Doc) {
         self.markdown_part(t, doc, 0..t.len(), None)
+    }
+    fn cell(&mut self, text: &str, doc: &mut Doc) {
+        // A GFM cell contains inline syntax only. Keep block openers inside
+        // a paragraph and clip the guard out of glyph and hit coordinates.
+        if text
+            .as_bytes()
+            .first()
+            .is_some_and(|b| b.is_ascii_digit() || b.is_ascii_punctuation())
+        {
+            let guarded = format!("x {text}");
+            self.markdown_part(&guarded, doc, 2..guarded.len(), None);
+        } else {
+            self.markdown(text, doc);
+        }
     }
     fn markdown_part(
         &mut self,
@@ -367,6 +446,21 @@ impl Flow<'_> {
     ) {
         let opts = OPTIONS;
         let preview = doc.partial();
+        let mut input;
+        let (t, clip) = if t.as_bytes().contains(&b'^') && t.contains("[^") {
+            let (prefix, missing) = doc.notes.prefix(t, preview);
+            doc.waiting_for_refs |= missing;
+            if prefix.is_empty() {
+                (t, clip)
+            } else {
+                let n = prefix.len();
+                input = prefix;
+                input.push_str(t);
+                (input.as_str(), clip.start + n..clip.end + n)
+            }
+        } else {
+            (t, clip)
+        };
         let refs = &mut doc.refs;
         let pending = std::cell::Cell::new(false);
         let cb = |b: BrokenLink<'_>| {
@@ -385,9 +479,9 @@ impl Flow<'_> {
         let mut img = false;
         let mut inline_styles = html::Styles::default();
         let mut block_styles = html::Styles::default();
-        let mut notes = Vec::new();
+
         let mut consumed = 0;
-        for (e, p) in parser.into_offset_iter() {
+        for (e, p) in crate::gfm::links(t, parser.into_offset_iter(), true) {
             // A loose item can start with a Paragraph before TaskListMarker.
             // Wait for the parser's decision instead of matching "[x]" in bytes.
             if !matches!(e, E::Start(T::Paragraph))
@@ -404,7 +498,7 @@ impl Flow<'_> {
             if let E::InlineHtml(tag) = &e
                 && !img
                 && p.start < clip.end
-                && let Some(tag) = html::inline(tag)
+                && let Some(tag) = html::projection(tag)
             {
                 let visible = p.start >= clip.start;
                 match tag {
@@ -597,10 +691,11 @@ impl Flow<'_> {
                     }
                 }
                 E::FootnoteReference(s) => {
-                    if preview {
-                        notes.push(format!("^{s}"))
+                    if let Some(note) = doc.notes.get(&s) {
+                        self.note(note, false);
+                    } else {
+                        self.text(&t[p], self.color, self.style);
                     }
-                    self.text(&format!("[{s}]"), 11, 1)
                 }
                 E::SoftBreak => {
                     use html::cjk;
@@ -647,16 +742,11 @@ impl Flow<'_> {
                         self.text(&s, 11, 0)
                     }
                 }
-                E::Rule => self.text("─────────────────", 4, 0),
+                E::Rule => self.generated("─────────────────", 4, 0),
                 _ => {}
             }
         }
-        if preview
-            && (pending.get()
-                || notes
-                    .iter()
-                    .any(|n| definition(&doc.src, refs, n).is_none()))
-        {
+        if preview && pending.get() {
             doc.waiting_for_refs = true;
         }
     }
@@ -671,7 +761,9 @@ fn cells(t: &str) -> Vec<&str> {
             values.push(line[p..i].trim());
             p = i + 1;
         }
-        escape = c == '\\' && !escape;
+        // Table pipes are escaped by the immediately preceding slash,
+        // including after an even run inside a code span.
+        escape = c == '\\';
     }
     if p < line.len() {
         values.push(line[p..].trim())
@@ -840,10 +932,16 @@ pub fn row(doc: &mut Doc, i: usize, fonts: &mut Fonts, size: i32, width: i32) ->
                 f.y = base;
                 f.style = if kind == HEADER { 1 } else { 0 };
                 let start = f.r.glyphs.len();
+                let first_link = f.r.links.len();
+                let first_slot = f.r.slots.len();
+                let mut removed = Vec::new();
                 if v.contains("\\|") {
-                    f.markdown(&v.replace("\\|", "|"), doc)
+                    for (i, (at, _)) in v.match_indices("\\|").enumerate() {
+                        removed.push((at - i) as u16);
+                    }
+                    f.cell(&v.replace("\\|", "|"), doc)
                 } else {
-                    f.markdown(v, doc)
+                    f.cell(v, doc)
                 };
                 let a = align.get(k).copied().unwrap_or("");
                 let shift = if f.y == base && a.ends_with(':') {
@@ -854,7 +952,15 @@ pub fn row(doc: &mut Doc, i: usize, fonts: &mut Fonts, size: i32, width: i32) ->
                 let offset = (v.as_ptr() as usize).saturating_sub(t.as_ptr() as usize) as u16;
                 for m in &mut f.r.glyphs[start..] {
                     m.x += shift;
-                    m.at = m.at.saturating_add(offset)
+                    let skip = removed.partition_point(|&pos| pos <= m.at) as u16;
+                    m.at = m.at.saturating_add(offset).saturating_add(skip)
+                }
+                for (x, _, right, _) in &mut f.r.links[first_link..] {
+                    *x += shift;
+                    *right += shift;
+                }
+                for slot in &mut f.r.slots[first_slot..] {
+                    slot.x += shift;
                 }
                 max_y = max_y.max(f.y)
             }
@@ -899,8 +1005,19 @@ pub fn row(doc: &mut Doc, i: usize, fonts: &mut Fonts, size: i32, width: i32) ->
         }
         FOOT => {
             if let Some((label, body)) = t.split_once("]:") {
-                f.text(&format!("{}] ", label.replace('^', "")), 11, 1);
-                f.markdown(body.trim_start(), doc)
+                let name = label.trim_start().strip_prefix("[^").unwrap_or(label);
+                if let Some(note) = doc.notes.get(name) {
+                    f.note(note, true);
+                } else {
+                    f.text(&format!("{label}] "), 11, 1);
+                }
+                let body = body.trim_start();
+                let offset = (body.as_ptr() as usize - t.as_ptr() as usize) as u16;
+                let start = f.r.glyphs.len();
+                f.markdown(body, doc);
+                for m in &mut f.r.glyphs[start..] {
+                    m.at = m.at.saturating_add(offset);
+                }
             } else {
                 f.text(t, 11, 0)
             }
@@ -1273,7 +1390,7 @@ mod regressions {
         let block = get(2);
         assert_eq!(visible(&block), "正文尾");
         assert_eq!(block.glyphs.last().unwrap().style, 4);
-        assert_eq!(visible(&get(3)), "文字 <em> <b> <unknown>例</unknown>");
+        assert_eq!(visible(&get(3)), "文字 <em> <b> 例");
     }
     #[test]
     fn html_preserves_literal_examples_and_never_loads_remote_badges() {
@@ -1302,7 +1419,8 @@ mod regressions {
         assert!(!badge.has_media());
         assert_eq!(badge.links[0].3, "https://example.org");
         assert!(visible(&get(4)).contains("<script>alert(1)</script>"));
-        assert!(visible(&get(5)).contains("onclick"));
+        assert!(visible(&get(5)).is_empty());
+        assert!(get(5).links.is_empty());
     }
     #[test]
     fn html_code_across_slice_and_wrapped_words() {
@@ -1468,7 +1586,8 @@ mod regressions {
         assert_eq!(r.links[0].3, "file.md");
         assert!(!full.waiting_for_refs);
         assert_eq!(full.toc.n, 1);
-        assert!(visible(&r).contains("[note]"));
+        assert!(visible(&r).ends_with('1'));
+        assert!(r.links.iter().any(|l| l.3.starts_with("\0note:")));
     }
     #[test]
     fn paged_reverse_and_eviction() {
@@ -1604,6 +1723,154 @@ mod regressions {
                     .all(|m| m.style & 1 == 1)
             )
         }
+    }
+    #[test]
+    fn auto_targets_are_offline_and_contextual() {
+        let _session = crate::budget::reader_session();
+        let mut f = Fonts::new();
+        let mut d = indexed(concat!(
+            "www.example.org。 (https://site.test/a(b)) foo+bar@host.test\n\n",
+            "[https://other.test](#here) \x60https://code.test\x60 <code>www.code.test</code> <a>www.label.test</a>\n\n",
+            "~~~\nwww.literal.test\n~~~\n\n",
+            "A|B\n---|---:\n\x60Cell 3\\\\|\x60|www.site.test\n"
+        ));
+        let mut get = |i| row(&mut d, i, &mut f, 16, 900);
+        let links = get(0);
+        assert_eq!(links.links.len(), 3);
+        assert_eq!(links.links[0].3, "http://www.example.org");
+        assert_eq!(links.links[1].3, "https://site.test/a(b)");
+        assert_eq!(links.links[2].3, "mailto:foo+bar@host.test");
+        assert_eq!(
+            get(1)
+                .links
+                .iter()
+                .map(|v| v.3.as_str())
+                .collect::<Vec<_>>(),
+            ["#here"]
+        );
+        assert!(get(2).links.is_empty());
+        let r = get(4);
+        assert_eq!(visible(&r), "Cell 3\\|www.site.test");
+        assert_eq!(
+            r.links[0].0,
+            r.glyphs.iter().find(|m| m.ch == 'w').unwrap().x
+        );
+        let bar = r.glyphs.iter().find(|m| m.ch == '|').unwrap();
+        assert_eq!(bar.at as usize, "\x60Cell 3\\\\".len());
+    }
+    #[test]
+    fn gfm_tagfilter_and_inert_projection() {
+        let _session = crate::budget::reader_session();
+        let mut f = Fonts::new();
+        for name in [
+            "title",
+            "textarea",
+            "style",
+            "xmp",
+            "iframe",
+            "noembed",
+            "noframes",
+            "script",
+            "plaintext",
+        ] {
+            let raw = format!("a <{name}>text</{name}>");
+            let mut d = indexed(&raw);
+            f.cache.reset(true);
+            let r = row(&mut d, 0, &mut f, 16, 750);
+            assert_eq!(visible(&r), raw);
+            assert!(r.links.is_empty() && !r.has_media());
+        }
+        f.cache.reset(true);
+        let mut d = indexed(
+            "<div title='hello >\n world'><custom-element>内容</custom-element><img src='x'></div>\n",
+        );
+        let r = row(&mut d, 0, &mut f, 16, 750);
+        assert_eq!(visible(&r), "内容");
+        assert!(!r.has_media());
+    }
+    #[test]
+    fn note_marker_split_between_scan_pages() {
+        let _session = crate::budget::reader_session();
+        let t = format!("abc[^x]\n\n{}\n[^x]: note\n", "word\n".repeat(21000));
+        crate::source::SCAN_PAGE.with(|p| p.set(4));
+        let mut d = indexed(&t);
+        crate::source::SCAN_PAGE.with(|p| p.set(256000));
+        let r = row(&mut d, 0, &mut Fonts::new(), 16, 740);
+        assert_eq!(visible(&r), "abc1");
+        assert_eq!(d.notes.get("x").unwrap().destination(true), Some(3));
+    }
+
+    #[test]
+    fn unicode_refs_and_note_order_across_blocks() {
+        let _session = crate::budget::reader_session();
+        let mut f = Fonts::new();
+        for extra in ["".into(), "\ntext\n".repeat(19000)] {
+            let t = format!(
+                "甲[^b]乙[^A]丙[^b]丁[^none]\n\n[ẞ] [İϴΩKÅ] [foo\u{a0}bar] [foo  bar]\n\n{extra}\n[ss]: first\n[SS]: wrong\n[i\u{307}θωkå]: second\n[foo bar]: third\n\n[^a]: 一\n\n[^b]: 二\n"
+            );
+            let mut d = indexed(&t);
+            f.cache.reset(true);
+            let last = d.total - 1;
+            let def = row(&mut d, last, &mut f, 16, 740);
+            assert_eq!(visible(&def), "1. 二");
+            assert_eq!(
+                def.links[0].3,
+                format!("\0note:{}", t.find("[^b]").unwrap())
+            );
+            assert_eq!(visible(&row(&mut d, last - 1, &mut f, 16, 740)), "2. 一");
+            let r = row(&mut d, 0, &mut f, 16, 740);
+            assert_eq!(visible(&r), "甲1乙2丙1丁[^none]");
+            assert_eq!(r.links.len(), 3);
+            assert_eq!(r.links[0].3, format!("\0note:{}", t.find("[^b]:").unwrap()));
+            assert_eq!(r.links[0].3, r.links[2].3);
+            assert_eq!(
+                r.glyphs.iter().find(|m| m.ch == '丁').unwrap().at as usize,
+                t.find('丁').unwrap()
+            );
+            let r = row(&mut d, 1, &mut f, 16, 740);
+            assert_eq!(
+                r.links.iter().map(|l| l.3.as_str()).collect::<Vec<_>>(),
+                ["first", "second", "third"]
+            );
+            assert!(visible(&r).contains("[foo\u{a0}bar]"));
+        }
+    }
+
+    #[test]
+    fn closing_punctuation_wraps_with_ideograph() {
+        let _session = crate::budget::reader_session();
+        let mut d = indexed(&format!("{}。", "字".repeat(24)));
+        let mut f = Fonts::new();
+        let mut wrapped = false;
+        for width in [92, 100, 115, 128, 134, 158, 172, 206, 212, 223] {
+            f.cache.reset(true);
+            let r = row(&mut d, 0, &mut f, 16, width);
+            let end = &r.glyphs[23..];
+            wrapped |= end[0].y != r.glyphs[0].y;
+            assert_eq!(end[0].y, end[1].y);
+            assert!(end[0].x < end[1].x);
+        }
+        assert!(wrapped);
+    }
+
+    #[test]
+    fn table_cells_only_allow_inline_syntax() {
+        let _session = crate::budget::reader_session();
+        let body = "| 1. value | > **text** | --- |";
+        let mut d = indexed(&format!(
+            "|A|B|C|\n|---|---|---|\n{body}\n| # title | [key]: val | [x](doc) |\n"
+        ));
+        let mut f = Fonts::new();
+        let r = row(&mut d, 1, &mut f, 16, 740);
+        assert_eq!(visible(&r), "1. value> text---");
+        assert!(r.quotes.is_empty() && r.glyphs.iter().all(|m| !m.generated));
+        assert_eq!(r.glyphs[0].at, 2);
+        let bold = r.glyphs.iter().find(|m| m.ch == 't').unwrap();
+        assert_eq!(bold.at as usize, body.find("text").unwrap());
+        assert_eq!(bold.style & 1, 1);
+        let r = row(&mut d, 2, &mut f, 16, 740);
+        assert_eq!(visible(&r), "# title[key]: valx");
+        assert_eq!(r.links[0].3, "doc");
     }
     #[test]
     fn escaped_table() {

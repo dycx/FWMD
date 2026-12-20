@@ -56,7 +56,7 @@
 
 ![书页和书签图标的两种背景预览](evidence/rendering/r13-icons.png)
 
-[开发版单文件](../dist/MoRead.exe) 为 14,772,736 字节，比仓库 R12 多 329,216 字节。SHA-256 为 `1a4be89d51577367712bc8629e7b010d12d781a9b3339690e72ee16c60cb8b35`。检查了 [x64 GUI 和静态 CRT 构建](evidence/rendering/r13-win.log)、[导入表](evidence/rendering/r13-pe.log)、[资源](evidence/rendering/r13-resources.log)和各尺寸的像素一致性。文件未签名。
+[R13 开发版单文件](https://github.com/dycx/FWMD/blob/b7cd91e314ab25da994f0d818d790411b9b7b628/dist/MoRead.exe) 为 14,772,736 字节，比仓库 R12 多 329,216 字节。SHA-256 为 `1a4be89d51577367712bc8629e7b010d12d781a9b3339690e72ee16c60cb8b35`。检查了 [x64 GUI 和静态 CRT 构建](evidence/rendering/r13-win.log)、[导入表](evidence/rendering/r13-pe.log)、[资源](evidence/rendering/r13-resources.log)和各尺寸的像素一致性。文件未签名。
 
 ## 4. macOS arm64 回归
 

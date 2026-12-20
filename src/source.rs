@@ -127,7 +127,7 @@ thread_local! {pub static SCAN_PAGE:std::cell::Cell<usize>=const{std::cell::Cell
 // The line scanner never allocates a line-sized String, even for a file with no LF.
 pub fn scan(
     s: &Source,
-    mut feed: impl FnMut(u64, &str) -> io::Result<()>,
+    mut feed: impl FnMut(u64, &str, bool) -> io::Result<()>,
     cancel: &impl Fn() -> bool,
 ) -> io::Result<()> {
     let mut offset = 0u64;
@@ -137,6 +137,7 @@ pub fn scan(
     let page_len = SCAN_PAGE.with(|p| p.get()) as u64;
     #[cfg(not(test))]
     let page_len = 256000u64;
+    let note = memchr::memmem::Finder::new(b"[^");
     while offset < s.stamp.len {
         if cancel() {
             return Err(Error::other("已取消"));
@@ -149,6 +150,9 @@ pub fn scan(
             page = s.read(offset, n)?;
             &page
         };
+        // Test the page once, so short ordinary lines take the fast path.
+        // Any carried line is always checked, even if the marker straddles pages.
+        let possible_notes = note.find(raw).is_some();
         offset += n as u64;
         let mut p = 0;
         // Avoid validating an entire mixed page and then individual lines
@@ -168,7 +172,7 @@ pub fn scan(
             if whole && let Some(t) = text {
                 // A complete line inside a validated page starts and ends
                 // at an LF or at a previously validated fragment boundary.
-                feed(start, &t[p - part.len()..p])?;
+                feed(start, &t[p - part.len()..p], possible_notes)?;
                 start += part.len() as u64;
                 continue;
             }
@@ -189,7 +193,7 @@ pub fn scan(
                 Err(_) => return Err(Error::other("文件不是有效的 UTF-8")),
             };
             let used = line.len();
-            feed(start, line)?;
+            feed(start, line, possible_notes || !whole)?;
             start += used as u64;
             if !whole {
                 carry.drain(..used);
@@ -200,6 +204,7 @@ pub fn scan(
         feed(
             start,
             std::str::from_utf8(&carry).map_err(|_| Error::other("无效 UTF-8"))?,
+            true,
         )?
     }
     Ok(())

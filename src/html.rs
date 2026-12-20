@@ -43,7 +43,7 @@ pub enum Inline {
 pub struct Styles {
     depth: [u16; 4],
     pub bits: u8,
-    pub comment: bool,
+    pub skip_until: Option<&'static str>,
 }
 impl Styles {
     pub fn apply(&mut self, bit: u8, closing: bool) {
@@ -59,6 +59,64 @@ impl Styles {
             self.bits &= !bit;
         }
     }
+}
+
+// These nine GFM tagfilter names are literal text, even if they
+// include attributes. A similar prefix such as <scripture> is unrelated.
+pub fn filtered(input: &str) -> bool {
+    let Some(t) = input.strip_prefix('<') else {
+        return false;
+    };
+    let t = t.strip_prefix('/').unwrap_or(t);
+    let n = t.bytes().take_while(u8::is_ascii_alphabetic).count();
+    n > 0
+        && t.as_bytes()
+            .get(n)
+            .is_some_and(|b| b.is_ascii_whitespace() || *b == b'>' || t[n..].starts_with("/>"))
+        && [
+            "title",
+            "textarea",
+            "style",
+            "xmp",
+            "iframe",
+            "noembed",
+            "noframes",
+            "script",
+            "plaintext",
+        ]
+        .iter()
+        .any(|v| t[..n].eq_ignore_ascii_case(v))
+}
+pub fn directive(s: &str) -> Option<&'static str> {
+    if s.starts_with("<!--") {
+        Some("-->")
+    } else if s.starts_with("<?") {
+        Some("?>")
+    } else if s.starts_with("<![CDATA[") {
+        Some("]]>")
+    } else if s.starts_with("<!") && s.as_bytes().get(2).is_some_and(u8::is_ascii_alphabetic) {
+        Some(">")
+    } else {
+        None
+    }
+}
+
+pub fn wrapper(key: &str) -> bool {
+    let key = key.strip_prefix('/').unwrap_or(key);
+    key.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+        && key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+}
+
+pub fn projection(input: &str) -> Option<Inline> {
+    if directive(input).is_some() {
+        return Some(Inline::Wrapper);
+    }
+    if filtered(input) {
+        return None;
+    }
+    let (key, _, _) = tag(input)?;
+    inline(input)
+        .or_else(|| (wrapper(key) && !key.eq_ignore_ascii_case("img")).then_some(Inline::Wrapper))
 }
 
 /// Use only for HTML events. Escapes and code examples stay literal.
@@ -196,7 +254,7 @@ pub fn title(raw: &str) -> String {
             continue;
         }
         match event {
-            Event::InlineHtml(s) => match inline(&s) {
+            Event::InlineHtml(s) => match projection(&s) {
                 Some(Inline::Break) => out.push(' '),
                 Some(_) => {}
                 None => out.push_str(&s),

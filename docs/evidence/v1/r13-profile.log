@@ -1,0 +1,24 @@
+test layout::corpus::local_corpus ... profile=commonmark-0.31.2-spec.json active=652 equivalent=652 body=624
+suite=commonmark-0.31.2-spec.json examples=652 parser_html=630 glyph_text=594
+profile=cmark-gfm-spec.txt active=670 equivalent=649 body=643
+suite=cmark-gfm-spec.txt examples=672 parser_html=620 glyph_text=613
+profile=cmark-gfm-extensions.txt active=29 equivalent=19 body=24
+suite=cmark-gfm-extensions.txt examples=30 parser_html=4 glyph_text=22
+profile=cmark-gfm-regression.txt active=26 equivalent=18 body=15
+suite=cmark-gfm-regression.txt examples=26 parser_html=18 glyph_text=15
+profile=markdown-it-commonmark_extras.txt active=75 equivalent=69 body=66
+suite=markdown-it-commonmark_extras.txt examples=75 parser_html=60 glyph_text=60
+profile=markdown-it-linkify.txt active=19 equivalent=6 body=13
+suite=markdown-it-linkify.txt examples=19 parser_html=6 glyph_text=13
+profile=markdown-it-normalize.txt active=16 equivalent=3 body=10
+suite=markdown-it-normalize.txt examples=16 parser_html=3 glyph_text=10
+profile=markdown-it-smartquotes.txt active=19 equivalent=11 body=3
+suite=markdown-it-smartquotes.txt examples=19 parser_html=0 glyph_text=3
+profile=markdown-it-strikethrough.txt active=15 equivalent=8 body=8
+suite=markdown-it-strikethrough.txt examples=15 parser_html=4 glyph_text=8
+profile=markdown-it-tables.txt active=38 equivalent=22 body=27
+suite=markdown-it-tables.txt examples=38 parser_html=8 glyph_text=27
+raw=1562 parser_html=1353 glyph_text=1365
+active=1559 skipped=3 equivalent=1457 body=1433
+documents=216 layouts=21994
+test result: ok. 56 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.08s
