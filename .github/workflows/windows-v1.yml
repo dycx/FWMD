@@ -28,6 +28,11 @@ jobs:
           Expand-Archive -LiteralPath dist/MoRead-v1.0.0-Windows-x64-checks.zip -DestinationPath kit
           if ((Get-FileHash kit/MoRead.exe).Hash -ne (Get-FileHash dist/MoRead.exe).Hash) { throw "Executable mismatch" }
           ./kit/acceptance.ps1 -VerifyOnly
+      - name: Record first process separately on the new desktop
+        run: |
+          $p = Start-Process ./kit/MoRead.exe -ArgumentList '--bench' -RedirectStandardOutput first.log -Wait -PassThru
+          Get-Content first.log
+          if ($p.ExitCode) {throw "Initial launch failed"}
       - name: Run the packaged Full test under Windows PowerShell
         run: ./kit/acceptance.ps1 -Full
       - name: Collect results
@@ -37,6 +42,7 @@ jobs:
           Get-ChildItem kit/results-* -Directory | ForEach-Object {
             Get-ChildItem $_.FullName -File | Copy-Item -Destination evidence
           }
+          if (Test-Path first.log) {Copy-Item first.log evidence/}
           if (Test-Path evidence/issues.txt) {Get-Content evidence/issues.txt}
           if (Test-Path evidence/summary.csv) {Get-Content evidence/summary.csv}
       - uses: actions/upload-artifact@v4
