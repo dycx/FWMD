@@ -74,13 +74,20 @@ impl Notes {
     }
     // Use old mode solely as a candidate scanner: it emits references even
     // when the definition is outside this block. No layout is performed.
-    pub fn references(&mut self, t: &str, base: u32) {
+    pub fn references(&mut self, t: &str, base: u32, pad: usize) {
         for (e, p) in Parser::new_ext(t, crate::layout::OPTIONS | Options::ENABLE_OLD_FOOTNOTES)
             .into_offset_iter()
         {
             if let Event::FootnoteReference(label) = e {
-                self.record(&label, base + p.start as u32, false)
+                self.record(&label, base + p.start.saturating_sub(pad) as u32, false)
             }
+        }
+    }
+    // Prefix numbering must not reserve entries for uncited future labels.
+    pub fn confirm(&mut self, label: &str, offset: u32) {
+        let k = key(label);
+        if let Some(entry) = self.entries.iter_mut().find(|e| *e.name == k) {
+            entry.definition = entry.definition.min(offset)
         }
     }
     pub fn numbered(mut self) -> Self {
