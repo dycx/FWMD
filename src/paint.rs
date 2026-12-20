@@ -237,13 +237,16 @@ impl Fonts {
         if let Some(v) = self.cache.get(key) {
             return v;
         }
+        let trace=std::time::Instant::now();
         let mut g = Glyph {
             dx: size / 2,
             img: Image::default(),
         };
         for i in [family as usize, 0, 3, 4, 5] {
             let f = self.faces[i].get_or_insert_with(|| {
+                crate::sample(&format!("font-open {i} {}",ch as u32));
                 let b = platform::font(i)?;
+                crate::sample(&format!("font-opened {i}"));
                 let r = FontRef::from_index(&b, 0)?;
                 let (offset, key) = (r.offset, r.key);
                 Some(Face(b, offset, key))
@@ -251,6 +254,7 @@ impl Fonts {
             let Some(Face(data, offset, k)) = f else {
                 continue;
             };
+            if trace.elapsed().as_millis()>=4 {crate::sample(&format!("slowfont {i} {}",ch as u32));}
             let font = FontRef {
                 data,
                 offset: *offset,

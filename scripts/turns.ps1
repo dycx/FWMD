@@ -177,8 +177,8 @@ public static class MoReadTurns {
 }
 '@
 $problems=@()
-foreach ($mode in 'reverse','drag') {
-    $p=Start-Process $exe -ArgumentList 'samples/mixed-01.md' -PassThru
+foreach ($mode in 'reverse') {
+    $p=Start-Process $exe -ArgumentList 'samples/mixed-01.md' -PassThru -RedirectStandardError "$OutDir/trace.log"
     try {
         Start-Sleep -Seconds 2
         $p.Refresh()

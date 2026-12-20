@@ -410,7 +410,9 @@ impl Reader {
         let mut y = top - self.delta;
         let mut i = self.first;
         while i < doc.total && y < h {
+            let trace = Instant::now();
             let r = layout::row(doc, i, c.fonts, size, width);
+            if trace.elapsed().as_millis()>=3 {sample(&format!("slowrow {i} {}us",trace.elapsed().as_micros()));}
             {
                 if r.h == 0 {
                     break;
@@ -1079,6 +1081,7 @@ impl ApplicationHandler<Msg> for App {
                 }
             }
             Msg::Picture(reply) => {
+                sample("media");
                 if let Some(worker) = &mut self.worker {
                     worker.running = false;
                     if worker.wanted(reply.id) {
@@ -1297,6 +1300,7 @@ impl ApplicationHandler<Msg> for App {
                 }
             }
             WindowEvent::MouseWheel { delta, .. } => {
+                sample("wheel");
                 let dy = match delta {
                     MouseScrollDelta::LineDelta(_, v) => v as f64 * 54. * dpi,
                     MouseScrollDelta::PixelDelta(p) => p.y,
@@ -1337,6 +1341,7 @@ impl ApplicationHandler<Msg> for App {
                 if sz.width == 0 || sz.height == 0 || !budget::frame(sz.width, sz.height) {
                     return;
                 }
+                sample("redraw");
                 let start = Instant::now();
                 if self.r.doc.is_none() && !self.r.tabs.is_empty() {
                     self.adopt();
@@ -1416,6 +1421,7 @@ impl ApplicationHandler<Msg> for App {
                         .get_or_insert_with(|| media::Worker::new(self.proxy.clone()))
                         .sync(jobs)
                 }
+                sample(&format!("done {} {}",self.r.first,self.r.delta));
                 self.after_frame(start, l);
                 return;
             }
@@ -1576,7 +1582,11 @@ fn sample(stage: &str) {
     }
 }
 #[cfg(not(target_os = "macos"))]
-fn sample(_: &str) {}
+fn sample(stage: &str) {
+    static EPOCH: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    let t = EPOCH.get_or_init(Instant::now).elapsed().as_micros();
+    if t<4500000 {eprintln!("{t} {stage}");}
+}
 #[cfg(target_os = "macos")]
 static PROBE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 fn main() {
