@@ -37,6 +37,16 @@ public static class InspectReader {
         Thread.Sleep(80);
         mouse_event(4,0,0,0,UIntPtr.Zero);
     }
+    public static void Wheel(IntPtr h) {
+        Point p=Origin(h);
+        SetCursorPos(p.X+730,p.Y+400);
+        Thread.Sleep(100);
+        for(int i=0;i<12;i++) {
+            Origin(h);
+            mouse_event(0x800,0,0,-120,UIntPtr.Zero);
+            Thread.Sleep(8);
+        }
+    }
     public static Bitmap Grab(IntPtr h) {
         Point p=Origin(h);
         Bitmap b=new Bitmap(1280,800,PixelFormat.Format32bppRgb);
@@ -107,3 +117,11 @@ foreach ($i in 1..5) {
         Start-Sleep -Seconds 1
     } finally { Stop-Reader $p }
 }
+$p=[Diagnostics.Process]::Start($reader,'samples/mixed-01.md')
+try {
+    Start-Sleep -Seconds 2
+    $p.Refresh()
+    [InspectReader]::Wheel($p.MainWindowHandle)
+    Start-Sleep -Seconds 1
+    Save-Client $p 'media-resumed'
+} finally { Stop-Reader $p }
