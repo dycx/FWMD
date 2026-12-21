@@ -1,6 +1,8 @@
 # 墨阅 1.1.0 预览版 · 字体与选中复制
 
-本次处理[Windows 字体渲染审查](FONT_RENDERING_AUDIT.md)中可复现的问题和选中复制需求。预览版独立放在 [dist/preview](../dist/preview/)，保留 [1.0.0 正式版](https://github.com/dycx/FWMD/releases/tag/v1.0.0)及原校验清单。Windows x64 单文件未签名，大小 14,864,896 字节。可核对 [SHA-256](../dist/preview/SHA256SUMS.txt)。
+本次处理[Windows 字体渲染审查](FONT_RENDERING_AUDIT.md)中可复现的问题和选中复制需求。预览版独立放在 [dist/preview](../dist/preview/)，保留 [1.0.0 正式版](https://github.com/dycx/FWMD/releases/tag/v1.0.0)及原校验清单。Windows x64 单文件未签名，大小 14,880,256 字节。可核对 [SHA-256](../dist/preview/SHA256SUMS.txt)。
+
+2026-12-21 的 Release 附件由当前 Windows 11 x64 环境按同一份源码重新编译：`MoRead.exe` SHA-256 为 `ab8f037e6820c5f432fd427be211e41a86c2fec02167f31e7aecae67452f9422`，验收包 SHA-256 为 `34bdfb4c70e96d9cea995bc2faf38e488546989a2f05b2b7307484e8678c9beb`。本地重编版通过 `cargo test --locked --release`（66 + 11 项）、生成器 3 项、`acceptance.ps1 -Full`（退出码 0，无 `issues.txt`）和 `scripts/check-selection.ps1` 的 18 项检查。下文的 Windows 实测表来自同一源码的 CI 预览构建（14,864,896 字节，SHA-256 `075b11894bcedf040dff253f1771cc08938b00c96bfc98070219706d83ea1a5f`）；本地重编的结果见[本地验证记录](evidence/v1.1-local/README.md)。
 
 ## 选中复制
 

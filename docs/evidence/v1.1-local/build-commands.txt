@@ -1,0 +1,25 @@
+MoRead 1.1.0 local Windows x64 build
+Date: 2026-12-21
+Environment: Windows 11 Pro 10.0.26200 x64, Intel(R) Core(TM) Ultra 9 285K, 63.4 GiB RAM
+Toolchain: rustc 1.100.0 (0ef1bc386 2026-11-09), cargo 1.100.0 (3acc79c0c 2026-11-05)
+
+Commands (from the repository root):
+  $env:TEMP = 'E:\work\FWMD\runs\win-validation\tmp'
+  $env:TMP = $env:TEMP
+  $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS = '-C target-feature=+crt-static -C link-arg=/DEBUG:NONE --remap-path-prefix=E:/work/FWMD=/moread --remap-path-prefix=C:/Users/dycx=/home/builder'
+  cargo build --release --locked --target x86_64-pc-windows-msvc
+  cargo build --release --locked --target x86_64-pc-windows-msvc --manifest-path tools/Cargo.toml
+
+Result:
+  target\x86_64-pc-windows-msvc\release\moread.exe  14,880,256 B  SHA-256 ab8f037e6820c5f432fd427be211e41a86c2fec02167f31e7aecae67452f9422
+  tools\target\x86_64-pc-windows-msvc\release\moread-corpus.exe  306,176 B  SHA-256 ac3addc027057141f58cdc42f06d7c373bbc3f8a5ad217f34613a89b3b5ca590
+
+Verification:
+  cargo test --locked --release -- --test-threads=1                    66 passed, 11 ignored
+  MOREAD_MMD=E:\work\FWMD\runs\mmd-corpus-official
+  cargo test --locked --release -- --ignored --test-threads=1          11 passed
+  cargo test --locked --release --manifest-path tools/Cargo.toml      3 passed
+  Windows PowerShell 5.1: acceptance.ps1 -VerifyOnly                   MoRead 1.1.0 - SHA-256 and PE checks OK
+  Windows PowerShell 5.1: acceptance.ps1 -Full                         exit 0, no issues.txt
+  scripts\check-selection.ps1 at real 1920x1080 @100%                 18/18 passed
+  source committed as b723be4 (Cargo.toml version 1.1.0)

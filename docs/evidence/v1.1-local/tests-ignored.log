@@ -1,0 +1,18 @@
+    Finished `release` profile [optimized] target(s) in 0.15s
+     Running unittests src\main.rs (target\release\build\moread/67297e0653537e62\out\moread-67297e0653537e62.exe)
+
+running 11 tests
+test checks::acceptance_snapshot ... ok
+test checks::html_snapshot ... ok
+test checks::snapshot ... ok
+test icon::icon_preview ... ok
+test layout::corpus::local_corpus ... ok
+test layout::regressions::html_fixture ... ok
+test layout::regressions::upstream ... ok
+test media::tests::cold_diagram ... ok
+test more::quote_drag_pixels ... ok
+test stress_tests::image_and_graphs ... ok
+test stress_tests::thresholds ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 66 filtered out; finished in 5.15s
+

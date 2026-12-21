@@ -1,2 +1,2 @@
-075b11894bcedf040dff253f1771cc08938b00c96bfc98070219706d83ea1a5f  MoRead.exe
-2e1ab5d365bbcaa344bb361c5aaf04ca25ce3aafdbfd7cebc7f68911af0655f8  MoRead-v1.1.0-Windows-x64-checks.zip
+ab8f037e6820c5f432fd427be211e41a86c2fec02167f31e7aecae67452f9422  MoRead.exe
+34bdfb4c70e96d9cea995bc2faf38e488546989a2f05b2b7307484e8678c9beb  MoRead-v1.1.0-Windows-x64-checks.zip

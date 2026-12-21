@@ -1,0 +1,18 @@
+kerning OK
+drag link without activating OK
+paragraphs OK
+wheel at top OK
+reverse OK
+Escape OK
+blank click OK
+one line OK
+click link OK
+table OK
+indented code OK
+drag code button OK
+drag footnote and task OK
+code button OK
+first tab OK
+tab switch OK
+before reload OK
+reload OK

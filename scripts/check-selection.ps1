@@ -99,11 +99,15 @@ function Verify($Name,$Expected) {
 }
 function Copy-Selection($Name,$Expected) {
     [Windows.Forms.Clipboard]::SetText('untouched')
+    # Let the sentinel finish publishing and the preceding drag settle before
+    # sending the next keystroke; otherwise the read may race the reader.
+    Start-Sleep -Milliseconds 250
     Send '^c'
     Verify $Name $Expected
 }
 function Verify-Cleared($Name) {
     [Windows.Forms.Clipboard]::SetText('untouched')
+    Start-Sleep -Milliseconds 250
     Send '^c'
     if (![Windows.Forms.Clipboard]::GetText().StartsWith("[$ch AV office]")) {throw "$Name did not clear selection"}
     Add-Content -Path evidence/verified.txt -Value "$Name OK"
