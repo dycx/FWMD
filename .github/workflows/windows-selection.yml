@@ -38,3 +38,30 @@ jobs:
         with:
           name: reader-selection
           path: evidence
+  performance:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Compare alternating launches and measure idle memory
+        run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          Expand-Archive dist/preview/MoRead-v1.1.0-Windows-x64-checks.zip -DestinationPath kit
+          ./kit/acceptance.ps1 -VerifyOnly
+          ./scripts/compare-preview.ps1
+      - name: Run the packaged acceptance subset
+        if: always()
+        run: ./kit/acceptance.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reader-performance
+          path: |
+            perf
+            kit/results-*/*.csv
+            kit/results-*/issues.txt

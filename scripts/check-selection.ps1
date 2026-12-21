@@ -79,6 +79,12 @@ function Copy-Selection($Name,$Expected) {
     Send '^c'
     Verify $Name $Expected
 }
+function Verify-Cleared($Name) {
+    [Windows.Forms.Clipboard]::SetText('untouched')
+    Send '^c'
+    if (![Windows.Forms.Clipboard]::GetText().StartsWith("[$ch AV office]")) {throw "$Name did not clear selection"}
+    Add-Content -Path evidence/verified.txt -Value "$Name OK"
+}
 function Drag($x,$y,$a,$b) {
     [CheckSelection]::Drag($p.MainWindowHandle,$x,$y,$a,$b)
 }
@@ -107,8 +113,12 @@ try {
     Drag 740 118 315 84
     Copy-Selection 'reverse' $both
     Send '{ESC}'
-    Send '^c'
-    if (![Windows.Forms.Clipboard]::GetText().StartsWith("[$ch AV office]")) {throw 'Escape did not clear selection'}
+    Verify-Cleared 'Escape'
+    Drag 315 84 740 118
+    Drag 650 600 650 600
+    Verify-Cleared 'blank click'
+    Drag 315 84 400 84
+    Copy-Selection 'one line' "$ch AV office"
     Drag 340 84 340 84
     Verify 'click link' 'https://example.invalid/'
     Drag 310 150 1150 184
@@ -117,6 +127,29 @@ try {
     Drag 313 251 1000 276
     Save-Client $p 'code'
     Copy-Selection 'indented code' "  let a = 42;`n    foo();"
+    [Windows.Forms.Clipboard]::SetText('untouched')
+    Drag 1173 211 315 242
+    Verify 'drag code button' 'untouched'
+    Drag 381 330 315 295
+    Verify 'drag footnote and task' 'untouched'
     Drag 1173 219 1173 219
     Verify 'code button' "  let a = 42;`n    foo();`n"
+} finally { Stop-Reader $p }
+
+Copy-Item tests/selection.md for-reload.md
+$p=[Diagnostics.Process]::Start($reader,'for-reload.md tests/fonts.md')
+try {
+    Start-Sleep -Seconds 2
+    Drag 180 25 180 25
+    Drag 315 84 740 118
+    Copy-Selection 'first tab' $both
+    Send '^{TAB}'
+    Send '^{TAB}'
+    Start-Sleep -Milliseconds 500
+    Verify-Cleared 'tab switch'
+    Drag 315 84 740 118
+    Copy-Selection 'before reload' $both
+    [IO.File]::WriteAllText((Join-Path $here 'for-reload.md'),'Updated sample')
+    Start-Sleep -Seconds 3
+    Copy-Selection 'reload' 'Updated sample'
 } finally { Stop-Reader $p }
