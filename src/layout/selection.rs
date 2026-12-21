@@ -156,10 +156,11 @@ impl Selection {
                 row.text.len()
             };
             let text = row.text.get(start..end)?;
-            if out.len() + text.len() + 1 > MAX {
+            let newline = i != a.row && !join;
+            if out.len() + text.len() + usize::from(newline) > MAX {
                 return None;
             }
-            if i != a.row && !join {
+            if newline {
                 out.push('\n');
             }
             out.push_str(text);
@@ -271,8 +272,11 @@ mod tests {
         }
         let missing = f.glyph('\u{10ffff}', 16, 0);
         assert!(missing.img.data.iter().any(|a| *a > 0));
-        let sharp = f.by_id('ẞ', 16, family::named("Trebuchet MS").unwrap() * 4, 0);
-        assert!(sharp.img.data.iter().any(|a| *a > 0));
+        for name in ["Trebuchet MS", "Bahnschrift", "Comic Sans MS"] {
+            let sharp = f.by_id('ẞ', 16, family::named(name).unwrap() * 4, 0);
+            assert!(sharp.img.data.iter().any(|a| *a > 0));
+            assert_ne!(sharp.img.data, missing.img.data, "{name}");
+        }
         assert!(f.glyph(' ', 16, 0).img.data.is_empty());
         f.cache.reset(true);
         let mut d = indexed("*AV* **中** `a中=>b`");
@@ -317,6 +321,48 @@ mod tests {
         f.cache.invalidate_rows();
         assert!(s.text(&mut f.cache).is_none());
         s.scroll();
+        assert!(!s.active());
+    }
+    #[test]
+    fn copy_limits_and_skipped_screens_fail_closed() {
+        let _lock = crate::budget::reader_session();
+        let mut cache = Cache::new();
+        let mut s = Selection {
+            anchor: Some(Caret { row: 0, byte: 0 }),
+            focus: Some(Caret {
+                row: 0,
+                byte: 1 << 20,
+            }),
+            covered: Some((0, 512)),
+            ..Default::default()
+        };
+        let row = Row {
+            text: "a".repeat((1 << 20) + 1),
+            ..Default::default()
+        };
+        cache.put(Key::Row(0), row, (1 << 20) + 1).unwrap();
+        assert_eq!(s.text(&mut cache).unwrap().len(), 1 << 20);
+        s.focus.as_mut().unwrap().byte += 1;
+        assert!(s.text(&mut cache).is_none());
+        for i in 0..=512 {
+            cache
+                .put(
+                    Key::Row(i),
+                    Row {
+                        text: "a".into(),
+                        ..Default::default()
+                    },
+                    1,
+                )
+                .unwrap();
+        }
+        s.focus = Some(Caret { row: 511, byte: 1 });
+        assert_eq!(s.text(&mut cache).unwrap().lines().count(), 512);
+        s.focus.as_mut().unwrap().row += 1;
+        assert!(s.text(&mut cache).is_none());
+        s.begin_view(0, 0);
+        s.place(514, 0);
+        s.finish_view();
         assert!(!s.active());
     }
     #[test]

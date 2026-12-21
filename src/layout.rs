@@ -272,7 +272,7 @@ impl Flow<'_> {
                                 gid,
                                 face: if gid == 0 { preferred } else { id },
                                 ch: letter,
-                                width: advance.round().max(1.) as u16,
+                                width: ((pen + advance).round() - pen.round()).max(1.) as u16,
                                 start: (base + offset + at) as u32,
                                 end: (base + offset + limit) as u32,
                                 x: (pen + p.x_offset as f32 * scale).round() as i32,
@@ -1250,6 +1250,17 @@ pub fn paint(
             }
         }
     }
+    // Paint all highlights before drawing ink. Italic overhangs and
+    // combining marks can extend beyond the next glyph's left edge.
+    if let Some(s) = &selection {
+        let shade = if col == DARK { 0x345b83 } else { 0xb8def7 };
+        for m in &r.glyphs {
+            let a = y + m.y;
+            if a <= c.bottom && a + m.sz * 2 >= c.top && m.start < s.end && m.end > s.start {
+                c.rect(x + m.x, a, i32::from(m.width), m.sz * 5 / 4, shade);
+            }
+        }
+    }
     for m in &r.glyphs {
         let a = y + m.y;
         if a > c.bottom || a + m.sz * 2 < c.top {
@@ -1258,10 +1269,6 @@ pub fn paint(
         let selected = selection
             .as_ref()
             .is_some_and(|s| m.start < s.end && m.end > s.start);
-        if selected {
-            let shade = if col == DARK { 0x345b83 } else { 0xb8def7 };
-            c.rect(x + m.x, a, i32::from(m.width), m.sz * 5 / 4, shade);
-        }
         if m.style == 32 && m.ch == '•' {
             // Use a geometric dot so fallback fonts cannot swallow the marker.
             let d = (m.sz / 3).max(3);

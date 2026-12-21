@@ -1444,20 +1444,22 @@ impl ApplicationHandler<Msg> for App {
                         .saturating_add_signed((-dy / 20.).round() as isize)
                 } else {
                     self.r.manual = false;
-                    if self.r.selection.active() {
-                        self.r.painted = None
-                    }
-                    self.r.selection.scroll();
                     self.pending_note = None;
                     let mut pixels = -dy.clamp(-3000., 3000.) as i32;
                     // Bound each event, not just the sum on the next paint.
                     // Do not let motion beyond the top eat a reverse step.
                     if self.r.first == 0 && pixels < 0 {
                         pixels = pixels.max(-self.r.delta.max(0));
-                        if pixels == 0 {
-                            return;
-                        }
                     }
+                    // A wheel tick against the top edge doesn't change the
+                    // view. Don't clear the selection behind its highlight.
+                    if pixels == 0 {
+                        return;
+                    }
+                    if self.r.selection.active() {
+                        self.r.painted = None
+                    }
+                    self.r.selection.scroll();
                     self.motion.moved(Instant::now());
                     self.r.delta = self.r.delta.saturating_add(pixels);
                     self.r.scroll = self.r.scroll.saturating_add(pixels);

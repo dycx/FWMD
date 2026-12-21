@@ -42,6 +42,11 @@ public static class CheckSelection {
         } finally {mouse_event(4,0,0,0,UIntPtr.Zero);}
         Thread.Sleep(150);
     }
+    public static void WheelUp(IntPtr h) {
+        Origin(h);
+        mouse_event(0x800,0,0,120,UIntPtr.Zero);
+        Thread.Sleep(150);
+    }
     public static Bitmap Grab(IntPtr h) {
         Point p=Origin(h);
         Bitmap b=new Bitmap(1280,800,PixelFormat.Format32bppRgb);
@@ -49,7 +54,18 @@ public static class CheckSelection {
         return b;
     }
     public static void Write(Bitmap b, string dir, string name) {
-        using(b) b.Save(Path.Combine(dir,"evidence",name+".png"),ImageFormat.Png);
+        using(b) {
+            b.Save(Path.Combine(dir,"evidence",name+".png"),ImageFormat.Png);
+            if(name=="selected" || name=="plain") {
+                int highlighted=0;
+                for(int x=310;x<420;x++) for(int y=70;y<130;y++) {
+                    int rgb=b.GetPixel(x,y).ToArgb() & 0xffffff;
+                    if(rgb==0xb8def7 || rgb==0x345b83) highlighted++;
+                }
+                if(name=="selected" ? highlighted<1500 : highlighted>0)
+                    throw new Exception("Unexpected highlight coverage: "+highlighted);
+            }
+        }
     }
 }
 '@
@@ -96,7 +112,7 @@ function Drag($x,$y,$a,$b) {
     [CheckSelection]::Drag($p.MainWindowHandle,$x,$y,$a,$b)
 }
 
-$p=[Diagnostics.Process]::Start($reader,'tests/fonts.md')
+$p=[Diagnostics.Process]::Start($reader,'kit/fonts.md')
 try {
     Start-Sleep -Seconds 2
     Save-Client $p 'fonts'
@@ -107,7 +123,7 @@ try {
     Copy-Selection 'kerning' "$av`n$ch$av`n$ch$ch$av"
 } finally { Stop-Reader $p }
 
-$p=[Diagnostics.Process]::Start($reader,'tests/selection.md')
+$p=[Diagnostics.Process]::Start($reader,'kit/selection.md')
 try {
     Start-Sleep -Seconds 2
     Save-Client $p 'plain'
@@ -117,6 +133,8 @@ try {
     Verify 'drag link without activating' 'untouched'
     $both="$ch AV office`nTail   42 & end"
     Copy-Selection 'paragraphs' $both
+    [CheckSelection]::WheelUp($p.MainWindowHandle)
+    Copy-Selection 'wheel at top' $both
     Drag 740 118 315 84
     Copy-Selection 'reverse' $both
     Send '{ESC}'
@@ -145,8 +163,8 @@ try {
     Verify 'code button' "  let a = 42;`n    foo();`n"
 } finally { Stop-Reader $p }
 
-Copy-Item tests/selection.md for-reload.md
-$p=[Diagnostics.Process]::Start($reader,'for-reload.md tests/fonts.md')
+Copy-Item kit/selection.md for-reload.md
+$p=[Diagnostics.Process]::Start($reader,'for-reload.md kit/fonts.md')
 try {
     Start-Sleep -Seconds 2
     Drag 180 25 180 25

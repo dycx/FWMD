@@ -5,7 +5,7 @@ Set-StrictMode -Version 2
 $ErrorActionPreference = 'Stop'
 $reader = Join-Path $PSScriptRoot 'MoRead.exe'
 $generator = Join-Path $PSScriptRoot 'MoRead-Corpus.exe'
-$expected = @('MoRead.exe','MoRead-Corpus.exe','acceptance.ps1','measure.ps1','CHECKS.md','acceptance.md')
+$expected = @('MoRead.exe','MoRead-Corpus.exe','acceptance.ps1','measure.ps1','CHECKS.md','acceptance.md','fonts.md','selection.md')
 $pending = @($expected)
 foreach ($line in Get-Content -LiteralPath (Join-Path $PSScriptRoot 'SHA256SUMS.txt')) {
     if ($line -cnotmatch '^([a-f0-9]{64})  ([-a-zA-Z0-9.]+)$') { throw 'Invalid checksum format' }
