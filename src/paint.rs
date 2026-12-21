@@ -1,5 +1,5 @@
 use crate::{
-    platform,
+    family,
     source::{PAGE, Source},
 };
 use lru::LruCache;
@@ -172,38 +172,103 @@ impl Cache {
 pub struct Glyph {
     pub dx: i32,
     pub img: Image,
+    native: u8,
 }
-struct Face(memmap2::Mmap, u32, CacheKey);
+struct Face {
+    data: memmap2::Mmap,
+    offset: u32,
+    key: CacheKey,
+    shaping: Option<harfrust::ShaperData>,
+}
+impl Face {
+    fn open(id: u8) -> Option<Self> {
+        let data = family::map(id)?;
+        let r = FontRef::from_index(&data, 0)?;
+        let (offset, key) = (r.offset, r.key);
+        Some(Self {
+            data,
+            offset,
+            key,
+            shaping: None,
+        })
+    }
+    fn font(&self) -> FontRef<'_> {
+        FontRef {
+            data: &self.data,
+            offset: self.offset,
+            key: self.key,
+        }
+    }
+}
+struct Faces {
+    mapped: LruCache<u8, Face>,
+    missing: [bool; 256],
+}
+impl Faces {
+    fn get(&mut self, id: u8) -> Option<&mut Face> {
+        if self.missing[id as usize] {
+            return None;
+        }
+        if !self.mapped.contains(&id) {
+            let Some(face) = Face::open(id) else {
+                self.missing[id as usize] = true;
+                return None;
+            };
+            self.mapped.put(id, face);
+        }
+        self.mapped.get_mut(&id)
+    }
+    fn resolve(&mut self, id: u8) -> Option<u8> {
+        if self.get(id).is_some() {
+            return Some(id);
+        }
+        if id % 4 == 3 && self.get(id - 2).is_some() {
+            return Some(id - 2);
+        }
+        if id % 4 != 0 && self.get(id & !3).is_some() {
+            return Some(id & !3);
+        }
+        None
+    }
+}
 pub struct Fonts {
-    data: [Option<harfrust::ShaperData>; 5],
     pub jobs: Vec<crate::media::Job>,
     pub dark: bool,
-    faces: [Option<Option<Face>>; 6],
+    faces: Faces,
     sc: ScaleContext,
     pub cache: Cache,
 }
 impl Fonts {
     pub fn new() -> Self {
         Self {
-            data: Default::default(),
             jobs: vec![],
             dark: false,
-            faces: [const { None }; 6],
+            faces: Faces {
+                mapped: LruCache::new(16.try_into().unwrap()),
+                missing: [false; 256],
+            },
             sc: ScaleContext::new(),
             cache: Cache::new(),
         }
     }
+    pub fn available(&mut self, family: u8) -> bool {
+        self.faces.get(family * 4).is_some()
+    }
     pub fn shape(
         &mut self,
         text: &str,
-        style: u8,
+        requested: u8,
         size: i32,
-    ) -> Option<(harfrust::GlyphBuffer, f32)> {
-        let i = (style & 1) as usize;
-        self.glyph(' ', size, style);
-        let data = &self.faces[i].as_ref()?.as_ref()?.0;
-        let font = harfrust::FontRef::from_index(data, 0).ok()?;
-        let shaper = self.data[i]
+    ) -> Option<(harfrust::GlyphBuffer, f32, u8)> {
+        let id = self
+            .faces
+            .resolve(requested)
+            .or_else(|| self.faces.resolve(family::ARIAL * 4 + (requested & 3)))
+            .or_else(|| self.faces.resolve(family::BODY * 4 + (requested & 3)))?;
+        let face = self.faces.get(id)?;
+        let font = harfrust::FontRef::from_index(&face.data, 0).ok()?;
+        let shaper = face
+            .shaping
             .get_or_insert_with(|| harfrust::ShaperData::new(&font))
             .shaper(&font)
             .build();
@@ -211,51 +276,68 @@ impl Fonts {
         let mut buf = harfrust::UnicodeBuffer::new();
         buf.push_str(text);
         buf.guess_segment_properties();
-        let shaped = shaper.shape(buf, &[]);
-        if shaped.glyph_infos().iter().any(|g| g.glyph_id == 0) {
-            return None;
-        }
-        Some((shaped, scale))
+        Some((shaper.shape(buf, &[]), scale, id))
     }
     pub fn glyph(&mut self, ch: char, size: i32, style: u8) -> Rc<Entry<Glyph>> {
-        self.by_id(ch, size, style, 0)
-    }
-    pub fn by_id(&mut self, ch: char, size: i32, style: u8, gid: u16) -> Rc<Entry<Glyph>> {
-        let size = size.clamp(6, 160);
-        let family = if ch as u32 >= 0x2e80 {
-            3
-        } else if style & 2 != 0 {
-            2
+        let f = if style & 2 != 0 {
+            family::CODE
+        } else if ch as u32 >= 0x2e80 {
+            family::CJK
         } else {
-            style & 1
+            family::BODY
         };
+        self.by_id(ch, size, family::id(f, style), 0)
+    }
+    // A shaped id is only meaningful in the precise face used by the shaper.
+    // Nominal characters may instead fall back to another installed face.
+    pub fn by_id(&mut self, ch: char, size: i32, face: u8, gid: u16) -> Rc<Entry<Glyph>> {
+        let size = size.clamp(6, 160);
         let key = if gid == 0 {
-            Key::Glyph(ch, size, family)
+            Key::Glyph(ch, size, face)
         } else {
-            Key::Shaped(gid, size, family)
+            Key::Shaped(gid, size, face)
         };
         if let Some(v) = self.cache.get(key) {
             return v;
         }
         let mut g = Glyph {
             dx: size / 2,
-            img: Image::default(),
+            ..Default::default()
         };
-        for i in [family as usize, 0, 3, 4, 5] {
-            let f = self.faces[i].get_or_insert_with(|| {
-                let b = platform::font(i)?;
-                let r = FontRef::from_index(&b, 0)?;
-                let (offset, key) = (r.offset, r.key);
-                Some(Face(b, offset, key))
-            });
-            let Some(Face(data, offset, k)) = f else {
+        let space = ch.is_whitespace()
+            || ch.is_control()
+            || matches!(ch,'\u{200b}'..='\u{200f}'|'\u{fe00}'..='\u{fe0f}'|'\u{feff}');
+        let prefer = if (ch as u32) >= 0x2e80 {
+            family::CJK
+        } else {
+            family::BODY
+        };
+        let mut tried = 0u64;
+        for f in [
+            face / 4,
+            prefer,
+            family::BODY,
+            family::CJK,
+            family::ARIAL,
+            family::TIMES,
+            family::SERIF_CN,
+            family::SYMBOL,
+            family::EMOJI,
+        ] {
+            if tried & (1 << f) != 0 {
+                continue;
+            }
+            if gid != 0 && f != face / 4 {
+                break;
+            }
+            tried |= 1 << f;
+            let Some(resolved) = self.faces.resolve(f * 4 + (face & 3)) else {
                 continue;
             };
-            let font = FontRef {
-                data,
-                offset: *offset,
-                key: *k,
+            let Some(data) = self.faces.get(resolved) else {
+                continue;
             };
+            let font = data.font();
             let id = if gid != 0 {
                 gid
             } else {
@@ -268,13 +350,39 @@ impl Fonts {
             let img = Render::new(&[Outline::Outline])
                 .render(&mut scaler, id)
                 .unwrap_or_default();
+            if img.data.is_empty() && !space && gid == 0 {
+                continue;
+            }
             let dx = font
                 .glyph_metrics(&[])
                 .scale(size as f32)
                 .advance_width(id)
                 .round() as i32;
-            g = Glyph { dx: dx.max(1), img };
+            g = Glyph {
+                dx: dx.max(1),
+                img,
+                native: family::native(resolved),
+            };
             break;
+        }
+        if g.img.data.is_empty() && !space {
+            // A real, measurable missing-glyph box even if every cmap misses.
+            let w = (size * 3 / 5).max(4) as usize;
+            let h = (size * 4 / 5).max(5) as usize;
+            g.dx = w as i32 + 2;
+            let p = &mut g.img.placement;
+            p.left = 1;
+            p.top = h as i32;
+            p.width = w as u32;
+            p.height = h as u32;
+            g.img.data = vec![0; w * h];
+            for y in 0..h {
+                for x in 0..w {
+                    if x == 0 || x + 1 == w || y == 0 || y + 1 == h {
+                        g.img.data[y * w + x] = 200
+                    }
+                }
+            }
         }
         let n = g.img.data.capacity();
         self.cache.put(key, g, n).unwrap_or_default()
@@ -335,6 +443,7 @@ impl Canvas<'_> {
         }
     }
     pub fn draw(&mut self, g: &Glyph, x: i32, base: i32, color: u32, style: u8) {
+        let style = style & !g.native;
         let r = &g.img.placement;
         let w = r.width as i32;
         let h = r.height as i32;

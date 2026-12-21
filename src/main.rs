@@ -1,6 +1,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 mod ahead;
 mod budget;
+mod family;
 mod gfm;
 mod html;
 mod icon;
@@ -66,6 +67,7 @@ struct Reader {
     sizing: bool,
     toc_y: usize,
     manual: bool,
+    selection: layout::selection::Selection,
     hit: Vec<(i32, i32, i32, i32, String)>,
     fonts: Fonts,
     tab_start: usize,
@@ -93,6 +95,7 @@ impl Default for Reader {
             sizing: false,
             toc_y: 0,
             manual: false,
+            selection: Default::default(),
             hit: vec![],
             fonts: Fonts::new(),
             tab_start: 0,
@@ -182,6 +185,7 @@ impl Reader {
         self.reset();
     }
     fn reset(&mut self) {
+        self.selection = Default::default();
         self.fonts
             .cache
             .reset(self.doc.as_ref().is_none_or(|d| d.src.stamp.len < 100000));
@@ -218,7 +222,9 @@ impl Reader {
         // A drag and a wheel event can arrive before the same redraw.
         // Copy scanlines only if they came from the expected document position.
         let origin = self.painted.take();
-        let mut partial = scroll != 0
+        let mut partial = !self.selection.active()
+            && !self.selection.pressed()
+            && scroll != 0
             && origin == Some((self.first, self.delta.saturating_sub(scroll)))
             && !self.has_media
             && scroll.unsigned_abs() < (h - bar).max(0) as u32 / 2
@@ -407,6 +413,7 @@ impl Reader {
             }
             c.rect(left, c.top, count as i32, c.bottom - c.top, col[0]);
         }
+        self.selection.begin_view(x, top);
         let mut y = top - self.delta;
         let mut i = self.first;
         while i < doc.total && y < h {
@@ -419,6 +426,7 @@ impl Reader {
                     self.delta = (r.h - size * 2).max(0);
                     y = top - self.delta
                 }
+                self.selection.place(i, y);
                 self.has_media |= r.has_media();
                 layout::paint(
                     &mut c,
@@ -427,6 +435,7 @@ impl Reader {
                     y,
                     size,
                     width,
+                    self.selection.range(i),
                     if active.find {
                         Some((&self.hits, active.query.len(), active.hit))
                     } else {
@@ -454,6 +463,7 @@ impl Reader {
             y += r.h;
             i += 1;
         }
+        self.selection.finish_view();
         c.top = top;
         c.bottom = h;
         if partial {
@@ -558,6 +568,8 @@ struct App {
     #[cfg(windows)]
     dib_size: Option<PhysicalSize<u32>>,
     mouse: (i32, i32),
+    pointer: (i32, i32),
+    pressed_target: Option<String>,
     mods: ModifiersState,
     generation: Arc<AtomicU64>,
     request: Arc<Mutex<Option<Request>>>,
@@ -634,6 +646,8 @@ impl App {
             #[cfg(windows)]
             dib_size: None,
             mouse: (0, 0),
+            pointer: (0, 0),
+            pressed_target: None,
             mods: ModifiersState::empty(),
             generation,
             request,
@@ -840,6 +854,7 @@ impl App {
         self.r.reset()
     }
     fn start_search(&mut self, w: &Window) {
+        self.r.selection.clear();
         if let Some(t) = self.r.tabs.get_mut(self.r.active) {
             t.find = true;
             self.select = true;
@@ -888,6 +903,7 @@ impl App {
         self.query(false)
     }
     fn go(&mut self, step: isize) {
+        self.r.selection.clear();
         let total = self.r.hits.count;
         if total == 0 {
             return;
@@ -913,7 +929,68 @@ impl App {
             w.set_ime_allowed(false)
         }
     }
+    fn target(&self) -> Option<&str> {
+        let (x, y) = self.pointer;
+        self.r
+            .hit
+            .iter()
+            .find(|(a, b, z, e, _)| x >= *a && x < *z && y >= *b && y < *e)
+            .map(|v| v.4.as_str())
+    }
+    fn follow(&mut self, url: &str) {
+        if let Some(doc) = &mut self.r.doc {
+            if let Some(i) = url.strip_prefix("\0code:").and_then(|v| v.parse().ok()) {
+                if !doc.partial()
+                    && let Ok(_copy) = budget::WORK.take(16 << 20)
+                    && let Some(t) = doc.code(i)
+                {
+                    platform::copy(&t)
+                }
+            } else if let Some(off) = url
+                .strip_prefix("\0note:")
+                .and_then(|v| v.parse::<u64>().ok())
+            {
+                if off >= doc.indexed && doc.partial() {
+                    self.pending_note = Some(off);
+                    self.pending_seek = None;
+                    return;
+                }
+                self.pending_note = None;
+                self.r.first = doc.locate(off);
+                self.r.jump = Some(off);
+                self.r.delta = 0;
+                self.r.manual = false;
+            } else if let Some(name) = url.strip_prefix('#') {
+                if let Some(i) = doc.fragment(name) {
+                    self.r.first = i;
+                    self.r.delta = 0;
+                    self.r.manual = false;
+                }
+            } else {
+                platform::copy(url)
+            }
+        }
+    }
     fn key(&mut self, k: Key) {
+        if k == Key::Named(NamedKey::Escape)
+            && (self.r.selection.active() || self.r.selection.pressed())
+        {
+            self.r.selection.clear();
+            return;
+        }
+        if matches!(
+            k,
+            Key::Named(
+                NamedKey::Home
+                    | NamedKey::End
+                    | NamedKey::ArrowDown
+                    | NamedKey::ArrowUp
+                    | NamedKey::PageDown
+                    | NamedKey::PageUp
+            )
+        ) {
+            self.r.selection.clear();
+        }
         let cmd = self.mods.control_key() || self.mods.super_key();
         if self.find_open() {
             match k.as_ref() {
@@ -971,6 +1048,14 @@ impl App {
                     }
                 }
                 "c" => {
+                    if self.r.selection.active() {
+                        if let Ok(_lease) = budget::WORK.take(4 << 20)
+                            && let Some(text) = self.r.selection.text(&mut self.r.fonts.cache)
+                        {
+                            platform::copy(&text);
+                        }
+                        return;
+                    }
                     if let Some(d) = &mut self.r.doc {
                         let (off, b) = d.block(self.r.first);
                         if let Ok(bytes) = d.src.read(off, b.len as usize) {
@@ -1073,6 +1158,7 @@ impl ApplicationHandler<Msg> for App {
                     }
                 }
                 if reload {
+                    self.r.selection.clear();
                     self.r.save();
                     self.r.hits = Default::default();
                     self.r.jump = None;
@@ -1188,9 +1274,24 @@ impl ApplicationHandler<Msg> for App {
             WindowEvent::CursorLeft { .. } => {
                 self.r.hover = Action::None;
             }
+            WindowEvent::Focused(false) if self.r.selection.pressed() => {
+                self.r.selection.clear();
+                self.pressed_target = None;
+            }
             WindowEvent::CursorMoved { position, .. } => {
+                self.pointer = (position.x as i32, position.y as i32);
                 self.mouse = ((position.x / dpi) as i32, (position.y / dpi) as i32);
-                if self.r.sizing {
+                if self.r.selection.pressed() {
+                    if !self.r.selection.update(
+                        &mut self.r.fonts.cache,
+                        self.pointer,
+                        (3. * dpi).round() as u32,
+                    ) {
+                        return;
+                    }
+                    self.r.scroll = 0;
+                    self.r.painted = None;
+                } else if self.r.sizing {
                     self.r.aside = self.mouse.0.clamp(145, 360);
                     self.r.reset()
                 } else if self.r.drag {
@@ -1210,6 +1311,8 @@ impl ApplicationHandler<Msg> for App {
                         })
                     {
                         winit::window::CursorIcon::Pointer
+                    } else if self.r.doc.is_some() && !over_nav && x < w - 16 && y >= BAR {
+                        winit::window::CursorIcon::Text
                     } else {
                         winit::window::CursorIcon::Default
                     };
@@ -1223,8 +1326,21 @@ impl ApplicationHandler<Msg> for App {
             }
             WindowEvent::MouseInput {
                 state: ElementState::Released,
+                button: MouseButton::Left,
                 ..
             } => {
+                self.r.selection.update(
+                    &mut self.r.fonts.cache,
+                    self.pointer,
+                    (3. * dpi).round() as u32,
+                );
+                let target = self.pressed_target.take();
+                if self.r.selection.release()
+                    && let Some(url) = target
+                    && self.target() == Some(url.as_str())
+                {
+                    self.follow(&url);
+                }
                 self.r.drag = false;
                 self.r.sizing = false
             }
@@ -1233,6 +1349,10 @@ impl ApplicationHandler<Msg> for App {
                 button,
                 ..
             } => {
+                if button == MouseButton::Left {
+                    self.r.selection.clear();
+                    self.pressed_target = None;
+                }
                 let (x, mut y) = self.mouse;
                 if self.find_open() && y >= BAR {
                     if y < BAR + FIND {
@@ -1293,48 +1413,16 @@ impl ApplicationHandler<Msg> for App {
                 } else if w >= 640 && x < 24 && y < BAR + NAV && !self.r.toc {
                     self.r.toc = true;
                     self.r.reset()
-                } else if let Some((_, _, _, _, url)) = self.r.hit.iter().find(|(a, b, z, e, _)| {
-                    let x = (x as f64 * dpi) as i32;
-                    let y = (y as f64 * dpi) as i32;
-                    x >= *a && x < *z && y >= *b && y < *e
-                }) {
-                    if let Some(doc) = &mut self.r.doc {
-                        if let Some(i) = url.strip_prefix("\0code:").and_then(|v| v.parse().ok()) {
-                            if !doc.partial()
-                                && let Ok(_copy) = budget::WORK.take(16 << 20)
-                                && let Some(t) = doc.code(i)
-                            {
-                                platform::copy(&t)
-                            }
-                        } else if let Some(off) = url
-                            .strip_prefix("\0note:")
-                            .and_then(|v| v.parse::<u64>().ok())
-                        {
-                            if off >= doc.indexed && doc.partial() {
-                                self.pending_note = Some(off);
-                                self.pending_seek = None;
-                                return;
-                            }
-                            self.pending_note = None;
-                            self.r.first = doc.locate(off);
-                            self.r.jump = Some(off);
-                            self.r.delta = 0;
-                            self.r.manual = false;
-                        } else if let Some(name) = url.strip_prefix('#') {
-                            if let Some(i) = doc.fragment(name) {
-                                self.r.first = i;
-                                self.r.delta = 0;
-                                self.r.manual = false;
-                            }
-                        } else {
-                            platform::copy(url)
-                        }
-                    }
                 } else if x > w - 16 {
                     self.r.drag = true;
                     self.drag(self.mouse.1 as f64 * dpi, sz.height as i32, dpi)
                 } else if self.r.doc.is_none() {
                     self.open(platform::paths())
+                } else if button == MouseButton::Left {
+                    self.pressed_target = self.target().map(str::to_owned);
+                    self.r
+                        .selection
+                        .press(&mut self.r.fonts.cache, self.pointer);
                 }
             }
             WindowEvent::MouseWheel { delta, .. } => {
@@ -1356,6 +1444,10 @@ impl ApplicationHandler<Msg> for App {
                         .saturating_add_signed((-dy / 20.).round() as isize)
                 } else {
                     self.r.manual = false;
+                    if self.r.selection.active() {
+                        self.r.painted = None
+                    }
+                    self.r.selection.scroll();
                     self.pending_note = None;
                     let mut pixels = -dy.clamp(-3000., 3000.) as i32;
                     // Bound each event, not just the sum on the next paint.
@@ -1869,7 +1961,7 @@ mod stress_tests {
         let mut failed = [0; 4];
         for i in 0..doc.total {
             let r = layout::row(&mut doc, i, c.fonts, 16, 860);
-            layout::paint(&mut c, &r, 0, 0, 16, 860, None);
+            layout::paint(&mut c, &r, 0, 0, 16, 860, None, None);
             for job in std::mem::take(&mut c.fonts.jobs) {
                 let pic = media::render(&job, || false);
                 if pic.is_some() {

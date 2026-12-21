@@ -1,3 +1,5 @@
+pub mod selection;
+use crate::family;
 use crate::html::{self, Inline};
 use crate::media::{self, Job, Pic};
 use crate::{index::Doc, paint::*, structure::*};
@@ -20,6 +22,10 @@ struct Mark {
     #[cfg(test)]
     generated: bool,
     gid: u16,
+    face: u8,
+    width: u16,
+    start: u32,
+    end: u32,
     ch: char,
     x: i32,
     y: i32,
@@ -44,6 +50,8 @@ struct QuoteBand {
 }
 #[derive(Default)]
 pub struct Row {
+    text: String,
+    join_next: bool,
     slots: Vec<Slot>,
     glyphs: Vec<Mark>,
     pub h: i32,
@@ -55,6 +63,8 @@ pub struct Row {
 }
 struct Flow<'a> {
     fonts: &'a mut Fonts,
+    family: Option<u8>,
+    families: html::Families,
     r: Row,
     destinations: usize,
     size: i32,
@@ -125,6 +135,10 @@ impl Flow<'_> {
         true
     }
     fn nl(&mut self) {
+        self.r.text.push('\n');
+        self.down();
+    }
+    fn down(&mut self) {
         self.y += self.lh;
         self.x = self.left
     }
@@ -133,7 +147,7 @@ impl Flow<'_> {
     // belonging to an earlier link. Long tokens still wrap by character.
     fn wrap(&mut self, start: usize, ch: char, pen: f32, dx: f32) -> f32 {
         let old_y = self.y;
-        self.nl();
+        self.down();
         let left = self.left as f32;
         if matches!(self.r.kind, CODE | CONT | IN_COMMENT) {
             return left;
@@ -175,64 +189,135 @@ impl Flow<'_> {
         pen - shift as f32
     }
     fn text(&mut self, s: &str, color: u8, style: u8) {
+        // Layout owns only this bounded row's visible text. Its UTF-8 cluster
+        // ranges are separate from source offsets used by search/navigation.
+        let base = self.r.text.len();
+        self.r.text.push_str(s);
         let start = self.r.glyphs.len();
-        if style & 2 == 0
-            && s.len() > 2
-            && s.chars().all(|ch| !ch.is_control() && (ch as u32) < 0x2e80)
-            && let Some((run, scale)) = self.fonts.shape(s, style, self.size)
-        {
-            let mut pen = self.x as f32;
-            for (g, p) in run.glyph_infos().iter().zip(run.glyph_positions()) {
-                let offset = g.cluster as usize;
-                let ch = s[offset..].chars().next().unwrap_or(' ');
-                let advance = p.x_advance as f32 * scale;
-                if pen + advance > self.right as f32 && pen > self.left as f32 {
-                    pen = self.wrap(start, ch, pen, advance);
+        let mut offset = 0;
+        let mut unshaped_until = 0;
+        let mut pen = self.x as f32;
+        while offset < s.len() {
+            let rest = &s[offset..];
+            let ch = rest.chars().next().unwrap();
+            let wide = ch as u32 >= 0x2e80;
+            let family = self.family.unwrap_or(if style & 2 != 0 {
+                family::CODE
+            } else if wide {
+                family::CJK
+            } else {
+                family::BODY
+            });
+            let preferred = family::id(family, style);
+            if ch == '\n' || ch == '\r' {
+                if ch == '\n' {
+                    self.down();
+                    pen = self.x as f32;
                 }
-                self.r.glyphs.push(Mark {
-                    #[cfg(test)]
-                    generated: false,
-                    gid: g.glyph_id as u16,
-                    ch,
-                    x: (pen + p.x_offset as f32 * scale).round() as i32,
-                    y: self.y - (p.y_offset as f32 * scale).round() as i32,
-                    sz: self.size,
-                    style,
-                    color,
-                    at: self.at.saturating_add(offset as u16),
-                });
-                pen += advance;
-            }
-            self.x = pen.round() as i32;
-            return;
-        }
-        for (i, ch) in s.char_indices() {
-            if ch == '\n' {
-                self.nl();
+                offset += 1;
                 continue;
             }
-            if ch == '\r' {
-                continue;
+            // A CJK neighbour or an absent character must not disable kerning
+            // for the Latin text on either side. Round the pen only at paint.
+            if !wide && !ch.is_control() && offset >= unshaped_until {
+                let len = rest
+                    .find(|c: char| c.is_control() || c as u32 >= 0x2e80)
+                    .unwrap_or(rest.len());
+                let part = &rest[..len];
+                unshaped_until = offset + len;
+                if len > ch.len_utf8()
+                    && let Some((run, scale, id)) = self.fonts.shape(part, preferred, self.size)
+                {
+                    let info = run.glyph_infos();
+                    // Ligatures can consume several characters. All marks of
+                    // the same cluster share one logical selection interval.
+                    let rtl = info
+                        .first()
+                        .zip(info.last())
+                        .is_some_and(|(a, b)| a.cluster > b.cluster);
+                    let mut k = 0;
+                    let mut prev = len;
+                    while k < info.len() {
+                        let at = info[k].cluster as usize;
+                        let mut end = k + 1;
+                        while end < info.len() && info[end].cluster == info[k].cluster {
+                            end += 1
+                        }
+                        let limit = if rtl {
+                            prev
+                        } else {
+                            info.get(end).map_or(len, |g| g.cluster as usize)
+                        };
+                        prev = at;
+                        let mut cluster = part[at..limit].chars();
+                        let first = cluster.clone().next().unwrap_or(' ');
+                        for j in k..end {
+                            let letter = cluster.next().unwrap_or(first);
+                            let p = run.glyph_positions()[j];
+                            let gid = info[j].glyph_id as u16;
+                            let advance = if gid == 0 && j > k && p.x_advance == 0 {
+                                0.
+                            } else if gid == 0 {
+                                self.fonts.by_id(letter, self.size, preferred, 0).dx as f32
+                            } else {
+                                p.x_advance as f32 * scale
+                            };
+                            if pen + advance > self.right as f32 && pen > self.left as f32 && j == k
+                            {
+                                pen = self.wrap(start, letter, pen, advance);
+                            }
+                            self.r.glyphs.push(Mark {
+                                #[cfg(test)]
+                                generated: false,
+                                gid,
+                                face: if gid == 0 { preferred } else { id },
+                                ch: letter,
+                                width: advance.round().max(1.) as u16,
+                                start: (base + offset + at) as u32,
+                                end: (base + offset + limit) as u32,
+                                x: (pen + p.x_offset as f32 * scale).round() as i32,
+                                y: self.y - (p.y_offset as f32 * scale).round() as i32,
+                                sz: self.size,
+                                style,
+                                color,
+                                at: self.at.saturating_add((offset + at) as u16),
+                            });
+                            pen += advance;
+                        }
+                        k = end;
+                    }
+                    offset += len;
+                    continue;
+                }
             }
-            let g = self.fonts.glyph(ch, self.size, style);
-            let dx = if ch == '\t' { self.size * 2 } else { g.dx };
-            if self.x + dx > self.right && self.x > self.left {
-                self.x = self.wrap(start, ch, self.x as f32, dx as f32) as i32;
+            let dx = if ch == '\t' {
+                self.size * 2
+            } else {
+                self.fonts.by_id(ch, self.size, preferred, 0).dx
+            };
+            if pen + dx as f32 > self.right as f32 && pen > self.left as f32 {
+                pen = self.wrap(start, ch, pen, dx as f32);
             }
             self.r.glyphs.push(Mark {
                 #[cfg(test)]
                 generated: false,
                 gid: 0,
+                face: preferred,
                 ch,
-                x: self.x,
+                x: pen.round() as i32,
                 y: self.y,
                 sz: self.size,
                 style,
                 color,
-                at: self.at.saturating_add(i as u16),
+                width: dx as u16,
+                start: (base + offset) as u32,
+                end: (base + offset + ch.len_utf8()) as u32,
+                at: self.at.saturating_add(offset as u16),
             });
-            self.x += dx;
+            pen += dx as f32;
+            offset += ch.len_utf8();
         }
+        self.x = pen.round() as i32;
     }
     fn code(&mut self, t: &str, mut comment: bool) {
         let mut rest = t;
@@ -261,7 +346,12 @@ impl Flow<'_> {
                 };
                 (n, color)
             } else {
-                (first.len_utf8(), 2)
+                // Keep operators such as =>, != and -> in the same run.
+                let n = rest
+                    .bytes()
+                    .take_while(|b| b"=<>!+-&|:*".contains(b))
+                    .count();
+                (n.max(first.len_utf8()), 2)
             };
             self.at = off;
             self.text(&rest[..n], color, 2);
@@ -304,6 +394,7 @@ impl Flow<'_> {
                 continue;
             }
             if let Some(inline) = html::inline(tag) {
+                self.family = self.families.update(tag, self.fonts);
                 match inline {
                     Inline::Break => self.nl(),
                     Inline::Style(bit, end) => styles.apply(bit, end),
@@ -444,6 +535,8 @@ impl Flow<'_> {
         clip: std::ops::Range<usize>,
         mut ordinal: Option<u64>,
     ) {
+        self.family = None;
+        self.families = Default::default();
         let opts = OPTIONS;
         let preview = doc.partial();
         let mut input;
@@ -498,10 +591,11 @@ impl Flow<'_> {
             if let E::InlineHtml(tag) = &e
                 && !img
                 && p.start < clip.end
-                && let Some(tag) = html::projection(tag)
+                && let Some(projected) = html::projection(tag)
             {
+                self.family = self.families.update(tag, self.fonts);
                 let visible = p.start >= clip.start;
-                match tag {
+                match projected {
                     Inline::Style(bit, end) => {
                         let before = inline_styles.bits;
                         inline_styles.apply(bit, end);
@@ -826,6 +920,9 @@ pub fn row(doc: &mut Doc, i: usize, fonts: &mut Fonts, size: i32, width: i32) ->
         size
     };
     let r = Row {
+        text: String::new(),
+        join_next: (matches!(kind, SLICE | CODE | CONT | IN_COMMENT) || doc.src.stamp.tier() == 3)
+            && !text.ends_with(['\n', '\r']),
         slots: vec![],
         glyphs: Vec::new(),
         h: 0,
@@ -836,6 +933,8 @@ pub fn row(doc: &mut Doc, i: usize, fonts: &mut Fonts, size: i32, width: i32) ->
         links: vec![],
     };
     let mut f = Flow {
+        family: None,
+        families: Default::default(),
         fonts,
         r,
         size: sz,
@@ -922,6 +1021,9 @@ pub fn row(doc: &mut Doc, i: usize, fonts: &mut Fonts, size: i32, width: i32) ->
             let cols = count.min((width / (size * 4)).max(1));
             let cw = width / cols;
             for (k, v) in values.iter().take(count as usize).enumerate() {
+                if k > 0 {
+                    f.r.text.push('\t')
+                }
                 let col = k as i32 % cols;
                 if col == 0 && k > 0 {
                     base = max_y + f.lh
@@ -1034,6 +1136,7 @@ pub fn row(doc: &mut Doc, i: usize, fonts: &mut Fonts, size: i32, width: i32) ->
             .sum::<usize>()
         + r.quotes.capacity() * std::mem::size_of::<QuoteBand>()
         + r.glyphs.capacity() * std::mem::size_of::<Mark>()
+        + r.text.capacity()
         + r.label.capacity()
         + r.links.capacity() * 64
         + r.links.iter().map(|a| a.3.capacity()).sum::<usize>();
@@ -1058,6 +1161,7 @@ pub fn paint(
     y: i32,
     size: i32,
     w: i32,
+    selection: Option<std::ops::Range<u32>>,
     hits: Option<(&crate::search::Hits, usize, usize)>,
 ) {
     let col = c.c;
@@ -1151,6 +1255,13 @@ pub fn paint(
         if a > c.bottom || a + m.sz * 2 < c.top {
             continue;
         }
+        let selected = selection
+            .as_ref()
+            .is_some_and(|s| m.start < s.end && m.end > s.start);
+        if selected {
+            let shade = if col == DARK { 0x345b83 } else { 0xb8def7 };
+            c.rect(x + m.x, a, i32::from(m.width), m.sz * 5 / 4, shade);
+        }
         if m.style == 32 && m.ch == '•' {
             // Use a geometric dot so fallback fonts cannot swallow the marker.
             let d = (m.sz / 3).max(3);
@@ -1164,17 +1275,17 @@ pub fn paint(
             );
             continue;
         }
-        let g = c.fonts.by_id(m.ch, m.sz, m.style, m.gid);
+        let g = c.fonts.by_id(m.ch, m.sz, m.face, m.gid);
         let xx = x + m.x;
         let color = if head {
             HEAD[(col == DARK) as usize][r.kind as usize - 1]
         } else {
             col[m.color as usize]
         };
-        if m.style & 16 != 0 {
+        if !selected && m.style & 16 != 0 {
             c.rounded(xx - 2, a, g.dx + 4, m.sz * 5 / 4, col[9])
         }
-        if let Some((hits, len, selected)) = hits {
+        if !selected && let Some((hits, len, selected)) = hits {
             let pos = r.at + m.at as u64;
             let k = hits.offsets.partition_point(|&o| o <= pos);
             if k > 0 && pos - hits.offsets[k - 1] < len as u64 {

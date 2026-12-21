@@ -1,0 +1,40 @@
+name: Windows typography and clipboard
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/font-selection]
+    paths: ['src/**', 'scripts/check-selection.ps1', 'dist/preview/**', '.github/workflows/windows-selection.yml']
+permissions:
+  contents: read
+jobs:
+  regression:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, 'native')
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: cargo test --locked --release -- --nocapture --test-threads=1
+  desktop:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Test packaged reader
+        run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          Expand-Archive dist/preview/MoRead-v1.1.0-Windows-x64-checks.zip -DestinationPath kit
+          if ((Get-FileHash kit/MoRead.exe).Hash -ne (Get-FileHash dist/preview/MoRead.exe).Hash) { throw "Executable mismatch" }
+          ./kit/acceptance.ps1 -VerifyOnly
+          ./scripts/check-selection.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reader-selection
+          path: evidence

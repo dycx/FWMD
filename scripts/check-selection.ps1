@@ -1,0 +1,122 @@
+# Drives real input and replaces the clipboard. Use a dedicated test desktop.
+$ErrorActionPreference='Stop'
+if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw "Use the Windows typography workflow on an isolated hosted runner" }
+$here=(Get-Location).Path
+$reader=(Resolve-Path 'kit/MoRead.exe').Path
+New-Item -ItemType Directory -Path evidence | Out-Null
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
+using System;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Threading;
+public static class CheckSelection {
+    [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h,ref Point p);
+    [DllImport("user32.dll")] static extern bool SetCursorPos(int x,int y);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h,out Rectangle r);
+    [DllImport("user32.dll")] static extern void mouse_event(uint f,int x,int y,int data,UIntPtr extra);
+    [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr h);
+    static Point Origin(IntPtr h) {
+        Point p=Point.Empty;Rectangle r;
+        SetThreadDpiAwarenessContext(new IntPtr(-4));
+        if(h==IntPtr.Zero || GetForegroundWindow()!=h || !ClientToScreen(h,ref p) || !GetClientRect(h,out r)
+            || r.Width!=1280 || r.Height!=800 || p.X<0 || p.Y<0 || p.X+1280>1920 || p.Y+800>1080)
+            throw new Exception("Invalid test window");
+        return p;
+    }
+    public static Point OriginForKeys(IntPtr h) {return Origin(h);}
+    public static void Drag(IntPtr h,int x,int y,int a,int b) {
+        Point p=Origin(h);
+        SetCursorPos(p.X+x,p.Y+y); Thread.Sleep(90);
+        Origin(h);
+        mouse_event(2,0,0,0,UIntPtr.Zero);
+        try {
+            for(int i=1;i<=8;i++) {
+                Origin(h);
+                SetCursorPos(p.X+x+(a-x)*i/8,p.Y+y+(b-y)*i/8);
+                Thread.Sleep(20);
+            }
+        } finally {mouse_event(4,0,0,0,UIntPtr.Zero);}
+        Thread.Sleep(150);
+    }
+    public static Bitmap Grab(IntPtr h) {
+        Point p=Origin(h);
+        Bitmap b=new Bitmap(1280,800,PixelFormat.Format32bppRgb);
+        using(Graphics g=Graphics.FromImage(b)) g.CopyFromScreen(p,Point.Empty,b.Size);
+        return b;
+    }
+    public static void Write(Bitmap b, string dir, string name) {
+        using(b) b.Save(Path.Combine(dir,"evidence",name+".png"),ImageFormat.Png);
+    }
+}
+'@
+function Stop-Reader($p) {
+    if (!$p.HasExited) {
+        [void]$p.CloseMainWindow()
+        if (!$p.WaitForExit(5000)) { $p.Kill() }
+    }
+    $p.Dispose()
+}
+function Save-Client($p,[string]$Name) {
+    $p.Refresh()
+    [CheckSelection]::Write([CheckSelection]::Grab($p.MainWindowHandle),$here,$Name)
+}
+
+function Send($Keys) {
+    [void][CheckSelection]::OriginForKeys($p.MainWindowHandle)
+    [Windows.Forms.SendKeys]::SendWait($Keys)
+    Start-Sleep -Milliseconds 160
+}
+function Verify($Name,$Expected) {
+    $t=[Windows.Forms.Clipboard]::GetText().Replace("`r`n","`n")
+    if ($t -cne $Expected) { throw "Failed $Name. Expected $($Expected.Length) characters, observed $($t.Length)" }
+    Add-Content -Path evidence/verified.txt -Value "$Name OK"
+}
+function Copy-Selection($Name,$Expected) {
+    Send '^c'
+    Verify $Name $Expected
+}
+function Drag($x,$y,$a,$b) {
+    [CheckSelection]::Drag($p.MainWindowHandle,$x,$y,$a,$b)
+}
+
+$p=[Diagnostics.Process]::Start($reader,'tests/fonts.md')
+try {
+    Start-Sleep -Seconds 2
+    Save-Client $p 'fonts'
+    Drag 309 84 1025 150
+    Save-Client $p 'metrics-selected'
+    $av='AV'*18
+    $ch=[char]0x4E2D
+    Copy-Selection 'kerning' "$av`n$ch$av`n$ch$ch$av"
+} finally { Stop-Reader $p }
+
+$p=[Diagnostics.Process]::Start($reader,'tests/selection.md')
+try {
+    Start-Sleep -Seconds 2
+    Save-Client $p 'plain'
+    [Windows.Forms.Clipboard]::SetText('untouched')
+    Drag 315 84 740 118
+    Save-Client $p 'selected'
+    Verify 'drag link without activating' 'untouched'
+    $both="$ch AV office`nTail   42 & end"
+    Copy-Selection 'paragraphs' $both
+    Drag 740 118 315 84
+    Copy-Selection 'reverse' $both
+    Send '{ESC}'
+    Send '^c'
+    if (![Windows.Forms.Clipboard]::GetText().StartsWith("[$ch AV office]")) {throw 'Escape did not clear selection'}
+    Drag 340 84 340 84
+    Verify 'click link' 'https://example.invalid/'
+    Drag 310 150 1150 184
+    Save-Client $p 'table'
+    Copy-Selection 'table' "A`tB`n$([char]0x7532)`ta b"
+    Drag 313 251 1000 276
+    Save-Client $p 'code'
+    Copy-Selection 'indented code' "  let a = 42;`n    foo();"
+    Drag 1173 219 1173 219
+    Verify 'code button' "  let a = 42;`n    foo();`n"
+} finally { Stop-Reader $p }

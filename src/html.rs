@@ -136,7 +136,7 @@ pub fn inline(input: &str) -> Option<Inline> {
         "b" | "strong" => 1,
         "i" | "em" => 4,
         "s" | "del" | "strike" => 8,
-        "span" | "ins" | "u" | "small" | "mark" => return Some(Inline::Wrapper),
+        "span" | "font" | "ins" | "u" | "small" | "mark" => return Some(Inline::Wrapper),
         "a" if attrs.trim().is_empty()
             || attrs
                 .trim_start()
@@ -155,7 +155,7 @@ pub fn inline(input: &str) -> Option<Inline> {
 }
 
 // Split an inert HTML fragment without interpreting the attribute values.
-// The only attribute the view consumes is a quoted image label.
+// Only allowlisted font names and image labels escape this parser.
 pub fn tag(input: &str) -> Option<(&str, &str, &str)> {
     let input = input.strip_prefix('<')?;
     let mut quoted = None;
@@ -174,19 +174,80 @@ pub fn tag(input: &str) -> Option<(&str, &str, &str)> {
     }
     None
 }
-pub fn alt(mut attributes: &str) -> Option<&str> {
-    loop {
-        let (key, rest) = attributes.trim_start().split_once('=')?;
-        let rest = rest.trim_start();
-        let quote = rest.chars().next()?;
-        if !matches!(quote, '"' | '\'') {
+fn attribute<'a>(mut attrs: &'a str, name: &str) -> Option<&'a str> {
+    while !attrs.trim_start().is_empty() {
+        let a = attrs.trim_start();
+        let i = a.find(|c: char| c.is_whitespace() || c == '=')?;
+        if i == 0 {
             return None;
         }
-        let (val, tail) = rest[1..].split_once(quote)?;
-        if key.trim_end().eq_ignore_ascii_case("alt") {
-            return Some(val);
+        let key = &a[..i];
+        attrs = a[i..].trim_start();
+        let Some(value) = attrs.strip_prefix('=') else {
+            continue;
+        };
+        let value = value.trim_start();
+        let (v, rest) = if let Some(q @ ('\'' | '"')) = value.chars().next() {
+            value[1..].split_once(q)?
+        } else {
+            value.split_at(value.find(char::is_whitespace).unwrap_or(value.len()))
+        };
+        if key.eq_ignore_ascii_case(name) {
+            return Some(v);
         }
-        attributes = tail;
+        attrs = rest;
+    }
+    None
+}
+pub fn alt(attributes: &str) -> Option<&str> {
+    attribute(attributes, "alt")
+}
+
+#[derive(Default)]
+pub struct Families {
+    stack: Vec<Option<u8>>,
+    overflow: usize,
+}
+impl Families {
+    pub fn update(&mut self, tag_text: &str, fonts: &mut crate::paint::Fonts) -> Option<u8> {
+        let (key, attrs, _) = tag(tag_text)?;
+        let name = key.trim_start_matches('/');
+        if name.eq_ignore_ascii_case("font") || name.eq_ignore_ascii_case("span") {
+            if key.starts_with('/') {
+                if self.overflow != 0 {
+                    self.overflow -= 1;
+                } else {
+                    self.stack.pop();
+                }
+            } else if !tag_text.ends_with("/>") {
+                if self.stack.len() >= 32 {
+                    self.overflow += 1;
+                } else {
+                    let css = attribute(attrs, "style").and_then(|s| {
+                        s.rsplit(';').find_map(|pair| {
+                            let (k, v) = pair.split_once(':')?;
+                            k.trim().eq_ignore_ascii_case("font-family").then_some(v)
+                        })
+                    });
+                    let value = css.or_else(|| {
+                        if name.eq_ignore_ascii_case("font") {
+                            attribute(attrs, "face")
+                        } else {
+                            None
+                        }
+                    });
+                    let family = value.and_then(|s| {
+                        s.split(',')
+                            .take(8)
+                            .filter_map(crate::family::named)
+                            .find(|&i| fonts.available(i))
+                    });
+                    self.stack
+                        .push(family.or_else(|| self.stack.last().copied().flatten()));
+                }
+            }
+        }
+        self.stack.last().copied().flatten()
     }
 }
 
