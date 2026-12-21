@@ -1,14 +1,10 @@
 name: Windows typography and clipboard
 on:
   workflow_dispatch:
-  push:
-    branches: [codex/font-selection]
-    paths: ['src/**', 'scripts/check-selection.ps1', 'dist/preview/**', '.github/workflows/windows-selection.yml']
 permissions:
   contents: read
 jobs:
   regression:
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, 'native')
     runs-on: windows-2025
     timeout-minutes: 20
     steps:
@@ -39,7 +35,6 @@ jobs:
           name: reader-selection
           path: evidence
   performance:
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, 'measure')
     runs-on: windows-2025
     timeout-minutes: 15
     defaults:

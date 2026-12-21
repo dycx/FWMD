@@ -6,6 +6,8 @@
 
 **[v1.0.0 正式版](https://github.com/dycx/FWMD/releases/tag/v1.0.0)** 优化了文末引用的首屏显示和滚动换向，修复了大文件重载时跳段、跨行代码导致脚注错号的问题。日常阅读只需下载 `MoRead.exe`。
 
+**[试用 1.1.0 预览版](https://raw.githubusercontent.com/dycx/FWMD/main/dist/preview/MoRead.exe)**　按住鼠标左键拖选正文，再按 **Ctrl + C** 复制所见文字。预览版还修复了中英文混排字距，支持常用文档字体与缺字回退。可查看[改动与实测](docs/FONT_SELECTION.md)、[验收包](https://raw.githubusercontent.com/dycx/FWMD/main/dist/preview/MoRead-v1.1.0-Windows-x64-checks.zip)和[预览版 SHA-256](dist/preview/SHA256SUMS.txt)。
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/dark.png">
   <img alt="墨阅阅读窗口，左侧是文档大纲，右侧展示引用、任务列表、公式与代码" src="docs/light.png" width="100%">
@@ -44,7 +46,7 @@ d3f5a0ea958c6397d51f44c879e28dd0bf550b7941a80808939c71991577a17c
 
 - **阅读与定位**　多页签保留各自的阅读位置和搜索状态。支持大纲、标题锚点、原文查找、字号缩放和文件变更重载。
 - **Markdown 排版**　支持多级标题、引用、列表、表格、任务、常见网址和邮箱识别、脚注往返、代码高亮与复制。支持常见 Mermaid 图表、行内和块级数学公式。复杂或超预算内容会回退到源码。
-- **离线与只读**　只加载文档目录内受支持的相对路径图片。远程徽章使用替代文字。点击外链仅复制地址，点击文内链接跳转。支持部分 HTML 标签的安全排版，不执行脚本或样式。
+- **离线与只读**　只加载文档目录内受支持的相对路径图片。远程徽章使用替代文字。点击外链仅复制地址，点击文内链接跳转。支持部分 HTML 标签的安全排版，不执行脚本。预览版可读取 `span` 和 `font` 指定的本地字体名，不下载字体。
 - **大文档**　按视口排版，页签共用受限缓存。会话索引可能写入系统临时目录，不改写用户文档。
 
 | 文件大小 | 打开方式 |
@@ -55,7 +57,7 @@ d3f5a0ea958c6397d51f44c879e28dd0bf550b7941a80808939c71991577a17c
 
 MB 按 1,000,000 字节计算。首屏引用依赖文末定义时，程序会尝试提前核实。遇到重名、复杂围栏等不确定情况时，仍需等待顺序索引确认。查找针对原文，可能命中阅读视图里隐藏的标签。
 
-需要整段围栏代码时，请点代码块右上角的「复制」。长代码会分片显示，Ctrl + C 只复制顶部切片。
+需要整段围栏代码时，请点代码块右上角的「复制」。长代码会分片显示。1.1 预览版可拖选一部分，复制保留代码缩进。没有选区时，Ctrl + C 复制顶部切片。
 
 ## 快捷键
 
@@ -68,15 +70,16 @@ MB 按 1,000,000 字节计算。首屏引用依赖文末定义时，程序会尝
 | 下一处 / 上一处匹配 | Enter 或 F3 / 加按 Shift |
 | 放大 / 缩小 / 重置 | Ctrl + 加号 / 减号 / 0 |
 | 跳到文首 / 文末 | Home / End |
-| 复制视口顶部内容切片的原文 | Ctrl + C |
+| 复制选区的可见文字（1.1 预览版），无选区时复制视口顶部切片原文 | Ctrl + C |
+| 清除选区（1.1 预览版） | Esc 或单击空白处 |
 
 ## 验证与反馈
 
-解压[验收包](https://github.com/dycx/FWMD/releases/download/v1.0.0/MoRead-v1.0.0-Windows-x64-checks.zip)，先打开 `acceptance.md` 检查引用、表格、链接和脚注，再按[Windows 验收指南](docs/WINDOWS_ACCEPTANCE.md)运行 `.\acceptance.ps1`。包内工具离线生成测试文件，结果留在本地。普通阅读无需脚本。
+解压[验收包](https://github.com/dycx/FWMD/releases/download/v1.0.0/MoRead-v1.0.0-Windows-x64-checks.zip)，先打开 `acceptance.md` 检查引用、表格、链接和脚注，再按包内 `CHECKS.md` 运行 `.\acceptance.ps1`。包内工具离线生成测试文件，结果留在本地。普通阅读无需脚本。
 
 [1.0.0 修复与验证](docs/RELEASE_1.0.md)记录这次 Windows 复测的环境、数据和未覆盖的场景。另见[功能与兼容性](docs/V1.md)、[原始实机审查](docs/V1_WINDOWS_AUDIT.md)、[规范差异](docs/CONFORMANCE.md)与[验收契约](docs/ACCEPTANCE.md)。复杂跨块嵌套、完整 HTML 布局、双向文字与部分图表仍有限制。
 
-2026-12-21 的[字体渲染专项审查](docs/FONT_RENDERING_AUDIT.md)记录了中英混排英文 shaping、文档字体被忽略、缺字回退和正文选中复制诉求。
+2026-12-21 的[字体渲染专项审查](docs/FONT_RENDERING_AUDIT.md)记录了 1.0.0 的问题和选中复制诉求。1.1 预览版包含[字体与选区复测样例](docs/WINDOWS_ACCEPTANCE.md)，可以直接在解压后的目录中打开 `fonts.md` 和 `selection.md`。
 
 遇到排版问题时，欢迎[提交 Issue](https://github.com/dycx/FWMD/issues/new)，附上最小复现文档、预期效果、截图、Windows 版本及显示缩放比例。公开提交前请移除敏感内容。
 

@@ -1,0 +1,22 @@
+2026-12-21T14:14:28.1413339Z metrics_ok=Segoe UI
+2026-12-21T14:14:28.1677806Z metrics_ok=Arial
+2026-12-21T14:14:28.1803122Z metrics_ok=Times New Roman
+2026-12-21T14:14:28.2111097Z metrics_ok=Calibri
+2026-12-21T14:14:28.2500048Z metrics_ok=Cambria
+2026-12-21T14:14:28.2617902Z metrics_ok=Georgia
+2026-12-21T14:14:28.2866957Z metrics_ok=Verdana
+2026-12-21T14:14:28.3075351Z metrics_ok=Tahoma
+2026-12-21T14:14:28.3245781Z metrics_ok=Trebuchet MS
+2026-12-21T14:14:28.3514687Z metrics_ok=Bahnschrift
+2026-12-21T14:14:28.3799097Z metrics_ok=Comic Sans MS
+2026-12-21T14:14:28.4118323Z metrics_ok=Candara
+2026-12-21T14:14:28.4377121Z metrics_ok=Corbel
+2026-12-21T14:14:28.4681452Z metrics_ok=Constantia
+2026-12-21T14:14:28.4934003Z metrics_ok=Palatino Linotype
+2026-12-21T14:14:28.5141713Z metrics_ok=Arial Black
+2026-12-21T14:14:28.5384102Z metrics_ok=Franklin Gothic Medium
+2026-12-21T14:14:28.5599852Z metrics_ok=Lucida Sans Unicode
+2026-12-21T14:14:28.5843707Z metrics_ok=Segoe Print
+2026-12-21T14:14:28.6135667Z metrics_ok=Segoe Script
+2026-12-21T14:14:28.6136155Z metric_faces=20 sizes=5 patterns=2 prefixes=3
+2026-12-21T14:14:29.5241795Z test result: ok. 66 passed; 0 failed; 11 ignored; 0 measured; 0 filtered out; finished in 3.17s

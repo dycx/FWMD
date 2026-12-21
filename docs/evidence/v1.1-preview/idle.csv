@@ -1,0 +1,4 @@
+Case,Width,Height,PeakLast10PWS,PeakLast10PrivateBytes,Gate
+idle-blank-1,1280,800,6238208,7012352,within limit at observed size
+idle-small-1,1280,800,7962624,9175040,within limit at observed size
+idle-mixed-01-1,1280,800,20250624,21884928,manual trend review
