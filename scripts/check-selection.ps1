@@ -71,11 +71,18 @@ function Send($Keys) {
     Start-Sleep -Milliseconds 160
 }
 function Verify($Name,$Expected) {
-    $t=[Windows.Forms.Clipboard]::GetText().Replace("`r`n","`n")
+    # GetText can return an empty string while the other process still owns
+    # the clipboard lock. Wait for publication, never repeat the input.
+    for ($i=0; $i -lt 20; $i++) {
+        $t=[Windows.Forms.Clipboard]::GetText().Replace("`r`n","`n")
+        if ($t -ceq $Expected -or $Expected -ceq 'untouched') { break }
+        Start-Sleep -Milliseconds 50
+    }
     if ($t -cne $Expected) { throw "Failed $Name. Expected $($Expected.Length) characters, observed $($t.Length)" }
     Add-Content -Path evidence/verified.txt -Value "$Name OK"
 }
 function Copy-Selection($Name,$Expected) {
+    [Windows.Forms.Clipboard]::SetText('untouched')
     Send '^c'
     Verify $Name $Expected
 }
@@ -132,7 +139,9 @@ try {
     Verify 'drag code button' 'untouched'
     Drag 381 330 315 295
     Verify 'drag footnote and task' 'untouched'
+    Save-Client $p 'footnote-drag'
     Drag 1173 219 1173 219
+    Save-Client $p 'after-button'
     Verify 'code button' "  let a = 42;`n    foo();`n"
 } finally { Stop-Reader $p }
 
