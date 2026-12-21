@@ -76,6 +76,8 @@ MB 按 1,000,000 字节计算。首屏引用依赖文末定义时，程序会尝
 
 [1.0.0 修复与验证](docs/RELEASE_1.0.md)记录这次 Windows 复测的环境、数据和未覆盖的场景。另见[功能与兼容性](docs/V1.md)、[原始实机审查](docs/V1_WINDOWS_AUDIT.md)、[规范差异](docs/CONFORMANCE.md)与[验收契约](docs/ACCEPTANCE.md)。复杂跨块嵌套、完整 HTML 布局、双向文字与部分图表仍有限制。
 
+2026-12-21 的[字体渲染专项审查](docs/FONT_RENDERING_AUDIT.md)记录了中英混排英文 shaping、文档字体被忽略、缺字回退和正文选中复制诉求。
+
 遇到排版问题时，欢迎[提交 Issue](https://github.com/dycx/FWMD/issues/new)，附上最小复现文档、预期效果、截图、Windows 版本及显示缩放比例。公开提交前请移除敏感内容。
 
 ## 第三方许可
