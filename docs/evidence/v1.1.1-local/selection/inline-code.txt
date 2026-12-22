@@ -1,0 +1,2 @@
+baseline dpi=96 selectedInk=1066 lost=188
+fixed dpi=96 selectedInk=1066 lost=0

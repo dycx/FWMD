@@ -7,11 +7,11 @@
 - 墨阅不会在加载、排版或滚动时请求网页。只有用户单击后，系统浏览器才会接收 HTTP 或 HTTPS 地址。浏览器需要系统已有的网络连接才能访问外部网站。无法交给系统时会显示提示。
 - 邮箱、文件路径和其他协议沿用只复制行为。含用户信息、反斜杠、双引号、控制字符或超过 8,192 字节的目标也只复制。HTML 只提取可见标签的链接地址，不执行脚本。跨独立排版块的 HTML 链接和复杂嵌套标签仍有限制。
 
-[Windows x64 单文件与验收包](../dist/preview/1.1.2/)是独立预览构建，正式版及以前的预览文件保留。1.1.2 的 EXE 为 15,109,632 字节，比 1.1.1 增加 241,664 字节。地址仅在点击时解析，Windows 使用 `ShellExecuteExW`，macOS 开发版使用 `NSWorkspace`。未嵌入浏览器，也没有通过命令行解释文档中的地址。
+[Windows x64 单文件与验收包](../dist/preview/1.1.2/)是独立预览构建，正式版及以前的预览文件保留。1.1.2 的 EXE 为 15,109,632 字节，比本轮对照的 1.1.1 交叉编译版增加 241,664 字节。地址仅在点击时解析，Windows 使用 `ShellExecuteExW`，macOS 开发版使用 `NSWorkspace`。未嵌入浏览器，也没有通过命令行解释文档中的地址。
 
 ## 验证
 
-[自动检查](https://github.com/dycx/FWMD/actions/runs/51070299801)对照 1.1.1 和 1.1.2 两份单文件程序。[Windows 桌面测试](https://github.com/dycx/FWMD/actions/runs/51071080857)只在隔离的托管测试机上运行，由[验收脚本](../scripts/check-selection.ps1)监听临时回环端口，阅读器不启动服务。
+[自动检查](https://github.com/dycx/FWMD/actions/runs/51070299801)对照 1.1.1 和 1.1.2 两份单文件程序。1.1.1 使用提交 [f0d3c7f](https://github.com/dycx/FWMD/tree/f0d3c7f5f2d271888c781e15c92f3730d7b7de5d/dist/preview/1.1.1) 的交叉编译版（14,867,968 字节）。之后发布的 [Windows 本地重编版](evidence/v1.1.1-local/README.md)单独保留。[Windows 桌面测试](https://github.com/dycx/FWMD/actions/runs/51071080857)只在隔离的托管测试机上运行，由[验收脚本](../scripts/check-selection.ps1)监听临时回环端口，阅读器不启动服务。
 
 Windows 原生回归通过 69 项，默认忽略 11 项。首轮桌面检查中单行拖选少了一个字符，[第二次检查](https://github.com/dycx/FWMD/actions/runs/51070656803)遇到系统剪贴板临时被占用。测试脚本延长鼠标释放前的停留时间，并在剪贴板暂不可用时有限重试读取。复测沿用原坐标、断言与同一份 EXE，不重复发送点击。
 
