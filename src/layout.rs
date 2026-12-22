@@ -52,6 +52,7 @@ struct QuoteBand {
 pub struct Row {
     text: String,
     join_next: bool,
+    has_inline_code: bool,
     slots: Vec<Slot>,
     glyphs: Vec<Mark>,
     pub h: i32,
@@ -189,6 +190,7 @@ impl Flow<'_> {
         pen - shift as f32
     }
     fn text(&mut self, s: &str, color: u8, style: u8) {
+        self.r.has_inline_code |= style & 16 != 0;
         // Layout owns only this bounded row's visible text. Its UTF-8 cluster
         // ranges are separate from source offsets used by search/navigation.
         let base = self.r.text.len();
@@ -921,6 +923,7 @@ pub fn row(doc: &mut Doc, i: usize, fonts: &mut Fonts, size: i32, width: i32) ->
     };
     let r = Row {
         text: String::new(),
+        has_inline_code: false,
         join_next: (matches!(kind, SLICE | CODE | CONT | IN_COMMENT) || doc.src.stamp.tier() == 3)
             && !text.ends_with(['\n', '\r']),
         slots: vec![],
@@ -1250,25 +1253,53 @@ pub fn paint(
             }
         }
     }
-    // Paint all highlights before drawing ink. Italic overhangs and
-    // combining marks can extend beyond the next glyph's left edge.
-    if let Some(s) = &selection {
-        let shade = if col == DARK { 0x345b83 } else { 0xb8def7 };
-        for m in &r.glyphs {
+    // Inline code has two pixels of padding on each side. Finish all
+    // backgrounds before drawing any ink, including neighbouring glyphs.
+    let (top, bottom) = (c.top, c.bottom);
+    let visible = || {
+        r.glyphs.iter().filter(|m| {
             let a = y + m.y;
-            if a <= c.bottom && a + m.sz * 2 >= c.top && m.start < s.end && m.end > s.start {
-                c.rect(x + m.x, a, i32::from(m.width), m.sz * 5 / 4, shade);
+            a <= bottom && a + m.sz * 2 >= top
+        })
+    };
+    if r.has_inline_code {
+        for m in visible().filter(|m| m.style & 16 != 0) {
+            c.rounded(
+                x + m.x - 2,
+                y + m.y,
+                i32::from(m.width) + 4,
+                m.sz * 5 / 4,
+                col[9],
+            );
+        }
+    }
+    if let Some((hits, len, current)) = hits {
+        for m in visible() {
+            if m.style == 32 && m.ch == '•' {
+                continue;
+            }
+            let pos = r.at + m.at as u64;
+            let k = hits.offsets.partition_point(|&o| o <= pos);
+            if k > 0 && pos - hits.offsets[k - 1] < len as u64 {
+                let shade = if hits.first + k - 1 == current {
+                    0xffbf54
+                } else {
+                    col[10]
+                };
+                c.rect(x + m.x, y + m.y, i32::from(m.width), m.sz * 5 / 4, shade);
             }
         }
     }
-    for m in &r.glyphs {
-        let a = y + m.y;
-        if a > c.bottom || a + m.sz * 2 < c.top {
-            continue;
+    if let Some(s) = &selection {
+        let shade = if col == DARK { 0x345b83 } else { 0xb8def7 };
+        for m in visible() {
+            if m.start < s.end && m.end > s.start {
+                c.rect(x + m.x, y + m.y, i32::from(m.width), m.sz * 5 / 4, shade);
+            }
         }
-        let selected = selection
-            .as_ref()
-            .is_some_and(|s| m.start < s.end && m.end > s.start);
+    }
+    for m in visible() {
+        let a = y + m.y;
         if m.style == 32 && m.ch == '•' {
             // Use a geometric dot so fallback fonts cannot swallow the marker.
             let d = (m.sz / 3).max(3);
@@ -1289,26 +1320,6 @@ pub fn paint(
         } else {
             col[m.color as usize]
         };
-        if !selected && m.style & 16 != 0 {
-            c.rounded(xx - 2, a, g.dx + 4, m.sz * 5 / 4, col[9])
-        }
-        if !selected && let Some((hits, len, selected)) = hits {
-            let pos = r.at + m.at as u64;
-            let k = hits.offsets.partition_point(|&o| o <= pos);
-            if k > 0 && pos - hits.offsets[k - 1] < len as u64 {
-                c.rect(
-                    xx,
-                    a,
-                    g.dx,
-                    m.sz * 5 / 4,
-                    if hits.first + k - 1 == selected {
-                        0xffbf54
-                    } else {
-                        col[10]
-                    },
-                )
-            }
-        }
         if matches!(m.ch, '☑' | '☐') {
             let n = m.sz * 4 / 5;
             c.rect(xx, a + m.sz / 5, n, n, color);
@@ -1352,6 +1363,59 @@ mod regressions {
     }
     pub(super) fn visible(r: &Row) -> String {
         r.glyphs.iter().map(|m| m.ch).collect()
+    }
+    #[test]
+    fn inline_code_preserves_ink_with_and_without_highlights() {
+        let _session = crate::budget::reader_session();
+        let mut fonts = Fonts::new();
+        let code = "WMX_09 != HTML 中文 WMX_09";
+        for md in [format!("`{code}`"), format!("<code>{code}</code>")] {
+            let mut doc = indexed(&md);
+            let hits = crate::search::find(&doc.src, "WMX", 0, || false).unwrap();
+            for size in [16, 20, 24, 32] {
+                fonts.cache.reset(true);
+                let r = row(&mut doc, 0, &mut fonts, size, 200);
+                assert_eq!(r.text, code);
+                assert!(r.glyphs.iter().all(|m| m.style & 16 != 0));
+                for (c, shade) in [(LIGHT, 0xb8def7), (DARK, 0x345b83)] {
+                    // Compare coverage instead of RGB, which varies with the
+                    // background under each antialiased edge.
+                    let mut pixels = vec![c[0]; 240 * r.h as usize];
+                    let mut canvas = Canvas {
+                        p: &mut pixels,
+                        w: 240,
+                        top: 0,
+                        bottom: r.h,
+                        c,
+                        d: 1.,
+                        fonts: &mut fonts,
+                    };
+                    for m in &r.glyphs {
+                        let g = canvas.fonts.by_id(m.ch, m.sz, m.face, m.gid);
+                        canvas.draw(&g, 10 + m.x, m.y + m.sz, c[m.color as usize], m.style);
+                    }
+                    let ink: Vec<_> = canvas.p.iter().map(|&p| p != c[0]).collect();
+                    assert!(ink.contains(&true));
+                    for (range, search, background) in [
+                        (None, None, c[9]),
+                        (Some(0..u32::MAX), None, shade),
+                        (Some(1..2), Some((&hits, 3, 0)), 0xffbf54),
+                    ] {
+                        canvas.p.fill(c[0]);
+                        paint(&mut canvas, &r, 10, 0, size, 200, range, search);
+                        assert!(canvas.p.contains(&background));
+                        let backgrounds = [c[0], c[9], shade, c[10], 0xffbf54];
+                        let lost = canvas
+                            .p
+                            .iter()
+                            .zip(&ink)
+                            .filter(|(p, expected)| **expected && backgrounds.contains(p))
+                            .count();
+                        assert_eq!(lost, 0, "{md} at {size}px, background {background:x}");
+                    }
+                }
+            }
+        }
     }
     #[test]
     fn quote_list_geometry() {

@@ -1,4 +1,4 @@
-# Compare the pinned stable build with this preview on the same isolated desktop.
+# Compare the Windows 1.1.0 preview with this preview on the same isolated desktop.
 $ErrorActionPreference='Stop'
 if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw "Use the Windows typography workflow on a hosted runner" }
 New-Item -ItemType Directory -Path perf | Out-Null
@@ -9,23 +9,24 @@ function Benchmark($Exe,$Name,$Sample) {
     $p=Start-Process $Exe -ArgumentList $argsList -RedirectStandardOutput $log -Wait -PassThru
     if ($p.ExitCode -ne 0 -or !(Select-String -Path $log -Pattern 'first_ms=' -Quiet)) { throw "Failed $Name" }
 }
-Benchmark './kit/MoRead.exe' 'first' ''
-Benchmark './dist/MoRead.exe' 'stable-warmup' ''
+$exe = @{baseline='./dist/preview/MoRead.exe'; fixed='./kit/MoRead.exe'}
+Benchmark $exe.fixed 'first' ''
+Benchmark $exe.baseline 'baseline-warmup' ''
 ./kit/MoRead-Corpus.exe corpus 1 --progressive
 if ($LASTEXITCODE) { throw "Failed to generate samples" }
 ./kit/MoRead-Corpus.exe corpus --verify
 if ($LASTEXITCODE) { throw "Failed to verify samples" }
 foreach ($i in 1..5) {
-    $versions = @('dist','kit')
+    $versions = @('baseline','fixed')
     if ($i % 2 -eq 0) { [array]::Reverse($versions) }
     foreach ($sample in @('small','mixed-01','mixed-256','late-256')) {
-        foreach ($v in $versions) { Benchmark "./$v/MoRead.exe" "$v-$sample-$i" $sample }
+        foreach ($v in $versions) { Benchmark $exe[$v] "$v-$sample-$i" $sample }
     }
 }
-$p=Start-Process ./dist/MoRead.exe -ArgumentList 'corpus/small.md' -PassThru
+$p=Start-Process $exe.baseline -ArgumentList 'corpus/small.md' -PassThru
 try {
     Start-Sleep -Seconds 2
-    ./kit/measure.ps1 -ReaderPid $p.Id -Seconds 32 -OutFile perf/stable-idle.csv -SmallDocument
+    ./kit/measure.ps1 -ReaderPid $p.Id -Seconds 32 -OutFile perf/baseline-idle.csv -SmallDocument
 } finally {
     if (!$p.HasExited) {
         [void]$p.CloseMainWindow()

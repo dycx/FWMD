@@ -21,12 +21,13 @@ stage=$(mktemp -d "$PWD/runs/kit.XXXXXX")
 version=$(sed -n 's/^version = "\([^"]*\)".*/\1/p' Cargo.toml | head -1)
 test -n "$version"
 kit=MoRead-v$version-Windows-x64-checks.zip
-cp dist/preview/MoRead.exe scripts/acceptance.ps1 scripts/measure.ps1 tools/acceptance.md tests/fonts.md tests/selection.md "$stage/"
+out="dist/preview/$version"
+cp "$out/MoRead.exe" scripts/acceptance.ps1 scripts/measure.ps1 tools/acceptance.md tests/fonts.md tests/selection.md tests/inline-code.md "$stage/"
 cp "$bin" "$stage/MoRead-Corpus.exe"
 cp docs/WINDOWS_ACCEPTANCE.md "$stage/CHECKS.md"
 (
     cd "$stage"
-    set -- MoRead.exe MoRead-Corpus.exe acceptance.ps1 measure.ps1 CHECKS.md acceptance.md fonts.md selection.md
+    set -- MoRead.exe MoRead-Corpus.exe acceptance.ps1 measure.ps1 CHECKS.md acceptance.md fonts.md selection.md inline-code.md
     shasum -a 256 "$@" >SHA256SUMS.txt
     shasum -a 256 -c SHA256SUMS.txt
     export TZ=UTC COPYFILE_DISABLE=1
@@ -34,7 +35,7 @@ cp docs/WINDOWS_ACCEPTANCE.md "$stage/CHECKS.md"
     zip -X -q "$kit" "$@" SHA256SUMS.txt
     unzip -t "$kit"
 )
-cp "$stage/$kit" dist/preview/
-cd dist/preview
+cp "$stage/$kit" "$out/"
+cd "$out"
 shasum -a 256 MoRead.exe "$kit" >SHA256SUMS.txt
 cat SHA256SUMS.txt

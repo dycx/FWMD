@@ -53,6 +53,34 @@ public static class CheckSelection {
         using(Graphics g=Graphics.FromImage(b)) g.CopyFromScreen(p,Point.Empty,b.Size);
         return b;
     }
+    [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr h);
+    // First line contains only inline code. Count glyph pixels revealed
+    // by selecting it, ignoring the two different background colours.
+    public static int LostInk(IntPtr h, string dir, string version) {
+        if(GetDpiForWindow(h)!=96) throw new Exception("Expected 100% display scaling");
+        string path=Path.Combine(dir,"evidence",version);
+        using(Bitmap plain=new Bitmap(path+"-plain.png"))
+        using(Bitmap active=new Bitmap(path+"-selected.png")) {
+            int lost=0, ink=0, selection=0, code=0;
+            bool dark=(plain.GetPixel(750,84).ToArgb() & 0xffffff)==0x181e26;
+            int paper=dark?0x181e26:0xffffff;
+            int fill=dark?0x3d2937:0xf8eef1;
+            int highlight=dark?0x345b83:0xb8def7;
+            for(int y=70;y<100;y++) for(int x=310;x<700;x++) {
+                int p=plain.GetPixel(x,y).ToArgb() & 0xffffff;
+                int s=active.GetPixel(x,y).ToArgb() & 0xffffff;
+                if(p==fill) code++;
+                if(s==highlight) selection++;
+                if(s==paper || s==fill || s==highlight) continue;
+                ink++;
+                if(p==paper || p==fill) lost++;
+            }
+            if(selection<1000 || code<1000 || ink<300) throw new Exception("Invalid code sample");
+            File.AppendAllText(Path.Combine(dir,"evidence","inline-code.txt"),
+                version+" dpi=96 selectedInk="+ink+" lost="+lost+Environment.NewLine);
+            return lost;
+        }
+    }
     public static void Write(Bitmap b, string dir, string name) {
         using(b) {
             b.Save(Path.Combine(dir,"evidence",name+".png"),ImageFormat.Png);
@@ -114,6 +142,19 @@ function Verify-Cleared($Name) {
 }
 function Drag($x,$y,$a,$b) {
     [CheckSelection]::Drag($p.MainWindowHandle,$x,$y,$a,$b)
+}
+
+foreach ($version in @('baseline','fixed')) {
+    $exe=if ($version -eq 'baseline') { (Resolve-Path 'dist/preview/MoRead.exe').Path } else { $reader }
+    $p=[Diagnostics.Process]::Start($exe,'kit/inline-code.md')
+    try {
+        Start-Sleep -Seconds 2
+        Save-Client $p "$version-plain"
+        Drag 310 84 720 84
+        Save-Client $p "$version-selected"
+        $loss=[CheckSelection]::LostInk($p.MainWindowHandle,$here,$version)
+        if ($version -eq 'fixed' -and $loss -ne 0) { throw "Clipped inline code pixels: $loss" }
+    } finally { Stop-Reader $p }
 }
 
 $p=[Diagnostics.Process]::Start($reader,'kit/fonts.md')

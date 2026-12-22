@@ -25,8 +25,8 @@ jobs:
       - name: Test packaged reader
         run: |
           Set-DisplayResolution -Width 1920 -Height 1080 -Force
-          Expand-Archive dist/preview/MoRead-v1.1.0-Windows-x64-checks.zip -DestinationPath kit
-          if ((Get-FileHash kit/MoRead.exe).Hash -ne (Get-FileHash dist/preview/MoRead.exe).Hash) { throw "Executable mismatch" }
+          Expand-Archive dist/preview/1.1.1/MoRead-v1.1.1-Windows-x64-checks.zip -DestinationPath kit
+          if ((Get-FileHash kit/MoRead.exe).Hash -ne (Get-FileHash dist/preview/1.1.1/MoRead.exe).Hash) { throw "Executable mismatch" }
           ./kit/acceptance.ps1 -VerifyOnly
           ./scripts/check-selection.ps1
       - uses: actions/upload-artifact@v4
@@ -47,7 +47,7 @@ jobs:
       - name: Compare alternating launches and measure idle memory
         run: |
           Set-DisplayResolution -Width 1920 -Height 1080 -Force
-          Expand-Archive dist/preview/MoRead-v1.1.0-Windows-x64-checks.zip -DestinationPath kit
+          Expand-Archive dist/preview/1.1.1/MoRead-v1.1.1-Windows-x64-checks.zip -DestinationPath kit
           ./kit/acceptance.ps1 -VerifyOnly
           ./scripts/compare-preview.ps1
       - name: Run the packaged acceptance subset

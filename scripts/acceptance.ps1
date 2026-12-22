@@ -5,7 +5,7 @@ Set-StrictMode -Version 2
 $ErrorActionPreference = 'Stop'
 $reader = Join-Path $PSScriptRoot 'MoRead.exe'
 $generator = Join-Path $PSScriptRoot 'MoRead-Corpus.exe'
-$expected = @('MoRead.exe','MoRead-Corpus.exe','acceptance.ps1','measure.ps1','CHECKS.md','acceptance.md','fonts.md','selection.md')
+$expected = @('MoRead.exe','MoRead-Corpus.exe','acceptance.ps1','measure.ps1','CHECKS.md','acceptance.md','fonts.md','selection.md','inline-code.md')
 $pending = @($expected)
 foreach ($line in Get-Content -LiteralPath (Join-Path $PSScriptRoot 'SHA256SUMS.txt')) {
     if ($line -cnotmatch '^([a-f0-9]{64})  ([-a-zA-Z0-9.]+)$') { throw 'Invalid checksum format' }
@@ -36,10 +36,10 @@ foreach ($line in Get-Content -LiteralPath (Join-Path $PSScriptRoot 'SHA256SUMS.
 }
 if ($pending.Count) { throw "Missing checksums: $pending" }
 $windowsHost = [Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT
-if ($windowsHost -and [Diagnostics.FileVersionInfo]::GetVersionInfo($reader).ProductVersion -ne '1.1.0') {
+if ($windowsHost -and [Diagnostics.FileVersionInfo]::GetVersionInfo($reader).ProductVersion -ne '1.1.1') {
     throw 'Unexpected product version'
 }
-Write-Host 'MoRead 1.1.0 - SHA-256 and PE checks OK'
+Write-Host 'MoRead 1.1.1 - SHA-256 and PE checks OK'
 if ($VerifyOnly) { return }
 if (!$windowsHost -or ![Environment]::Is64BitProcess) { throw 'Use a 64-bit Windows PowerShell console' }
 $out = Join-Path $PSScriptRoot ("results-{0}-{1}" -f (Get-Date -Format yyyyMMdd-HHmmss-fff),$PID)
