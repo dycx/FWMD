@@ -53,13 +53,13 @@ cargo fetch --locked --target x86_64-pc-windows-msvc
 scripts/windows.sh --offline
 ```
 
-构建产物为 `dist/preview/1.1.1/MoRead.exe`。脚本配置静态 CRT、验证 x64 GUI PE 和导入表，输出单个 EXE 和 SHA-256。编译器自带的 rust-lld 与 LLVM 工具可在此工程使用。build.rs 生成原生图标、版本信息、PerMonitorV2 清单、长路径声明和许可文本资源。Windows 端无构建依赖。软件未签名。
+构建产物为 `dist/preview/1.1.2/MoRead.exe`。脚本配置静态 CRT、验证 x64 GUI PE 和导入表，输出单个 EXE 和 SHA-256。编译器自带的 rust-lld 与 LLVM 工具可在此工程使用。build.rs 生成原生图标、版本信息、PerMonitorV2 清单、长路径声明和许可文本资源。Windows 端无构建依赖。软件未签名。
 
 ## 生成离线验收包
 
 ```sh
 scripts/package-windows.sh --offline
-(cd dist/preview/1.1.1 && shasum -a 256 -c SHA256SUMS.txt)
+(cd dist/preview/1.1.2 && shasum -a 256 -c SHA256SUMS.txt)
 ```
 
 这个脚本重建阅读器和独立的 Rust 语料工具，验证 PE 架构、子系统、延迟导入与运行库，再用 `zip`、`unzip` 和 `shasum` 打包校验。输出在 `dist/preview/<版本号>/`，包含 `fonts.md`、`selection.md` 和 `inline-code.md` 三份复测样例。`dist/` 与 `dist/preview/` 根目录分别保留 1.0.0 和 1.1.0 的原始发布文件。固定归档文件时间，同一组输入可重复打包。重新链接 EXE 后须重新核对摘要。发布前将产品版本、清单、验收脚本与 README 同步，更新[Windows 离线指南](WINDOWS_ACCEPTANCE.md)。脚本不会创建标签或发布 Release。

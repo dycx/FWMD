@@ -1,0 +1,24 @@
+kerning OK
+drag link without activating OK
+paragraphs OK
+wheel at top OK
+reverse OK
+Escape OK
+blank click OK
+one line OK
+shift-click HTTPS OK
+table OK
+indented code OK
+drag code button OK
+drag footnote and task OK
+code button OK
+first tab OK
+tab switch OK
+before reload OK
+reload OK
+link drag OK
+copy target at y=84 OK
+copy target at y=118 OK
+copy target at y=152 OK
+email is copy-only OK
+default browser GET path and query, clipboard unchanged OK

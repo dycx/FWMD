@@ -1,12 +1,12 @@
 # 墨阅 · MoRead
 
-一款用 Rust 编写的 Windows 离线 Markdown 阅读器。双击单文件即可运行，适合浏览项目 README、技术手册和大型日志文档。阅读器只读打开原文，不启动浏览器或本地服务。
+一款用 Rust 编写的 Windows 离线 Markdown 阅读器。双击单文件即可运行，适合浏览项目 README、技术手册和大型日志文档。打开和排版文档时只读原文，无需浏览器或本地服务。
 
 **[下载 MoRead.exe](https://github.com/dycx/FWMD/releases/download/v1.0.0/MoRead.exe)**　·　[Windows 实机验收包](https://github.com/dycx/FWMD/releases/download/v1.0.0/MoRead-v1.0.0-Windows-x64-checks.zip)　·　[本版修复与实测](docs/RELEASE_1.0.md)　·　[构建指南](docs/BUILD.md)
 
 **[v1.0.0 正式版](https://github.com/dycx/FWMD/releases/tag/v1.0.0)** 优化了文末引用的首屏显示和滚动换向，修复了大文件重载时跳段、跨行代码导致脚注错号的问题。日常阅读只需下载 `MoRead.exe`。
 
-**[下载 1.1.1 预览版](https://raw.githubusercontent.com/dycx/FWMD/main/dist/preview/1.1.1/MoRead.exe)**　修复了行内代码字符右侧被遮挡的问题。按住鼠标左键拖选正文，再按 **Ctrl + C** 复制所见文字。[修复前后截图及实测](docs/INLINE_CODE.md) · [验收包](https://raw.githubusercontent.com/dycx/FWMD/main/dist/preview/1.1.1/MoRead-v1.1.1-Windows-x64-checks.zip) · [SHA-256](dist/preview/1.1.1/SHA256SUMS.txt)
+**[下载 1.1.2 预览版](https://raw.githubusercontent.com/dycx/FWMD/main/dist/preview/1.1.2/MoRead.exe)**　单击网页链接可用系统默认浏览器打开，**Shift + 单击**只复制地址。保留[行内代码修复](docs/INLINE_CODE.md)与正文拖选复制。[链接行为及实测](docs/WEB_LINKS.md) · [验收包](https://raw.githubusercontent.com/dycx/FWMD/main/dist/preview/1.1.2/MoRead-v1.1.2-Windows-x64-checks.zip) · [SHA-256](dist/preview/1.1.2/SHA256SUMS.txt)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/dark.png">
@@ -46,7 +46,8 @@ d3f5a0ea958c6397d51f44c879e28dd0bf550b7941a80808939c71991577a17c
 
 - **阅读与定位**　多页签保留各自的阅读位置和搜索状态。支持大纲、标题锚点、原文查找、字号缩放和文件变更重载。
 - **Markdown 排版**　支持多级标题、引用、列表、表格、任务、常见网址和邮箱识别、脚注往返、代码高亮与复制。支持常见 Mermaid 图表、行内和块级数学公式。复杂或超预算内容会回退到源码。
-- **离线与只读**　只加载文档目录内受支持的相对路径图片。远程徽章使用替代文字。点击外链仅复制地址，点击文内链接跳转。支持部分 HTML 标签的安全排版，不执行脚本。预览版可读取 `span` 和 `font` 指定的本地字体名，不下载字体。
+- **离线与只读**　只加载文档目录内受支持的相对路径图片。远程徽章使用替代文字。支持部分 HTML 标签的安全排版，不执行脚本。预览版可读取 `span` 和 `font` 指定的本地字体名，不下载字体。
+- **链接**　文内锚点和脚注在当前文档跳转。1.1.2 预览版仅在单击 HTTP 或 HTTPS 链接时交给默认浏览器，拖选不会打开网页。邮箱、文件路径和其他协议只复制地址。1.0.0 至 1.1.1 版本单击外链只复制地址。
 - **大文档**　按视口排版，页签共用受限缓存。会话索引可能写入系统临时目录，不改写用户文档。
 
 | 文件大小 | 打开方式 |
@@ -72,6 +73,7 @@ MB 按 1,000,000 字节计算。首屏引用依赖文末定义时，程序会尝
 | 跳到文首 / 文末 | Home / End |
 | 复制选区的可见文字（1.1 预览版），无选区时复制视口顶部切片原文 | Ctrl + C |
 | 清除选区（1.1 预览版） | Esc 或单击空白处 |
+| 在默认浏览器打开网页 / 只复制网址（1.1.2 预览版） | 单击 / Shift + 单击 |
 
 ## 验证与反馈
 
