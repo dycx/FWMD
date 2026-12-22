@@ -6,7 +6,7 @@
 
 **[v1.0.0 正式版](https://github.com/dycx/FWMD/releases/tag/v1.0.0)** 优化了文末引用的首屏显示和滚动换向，修复了大文件重载时跳段、跨行代码导致脚注错号的问题。日常阅读只需下载 `MoRead.exe`。
 
-**[下载 1.1.0 预览版](https://github.com/dycx/FWMD/releases/download/v1.1.0/MoRead.exe)**　按住鼠标左键拖选正文，再按 **Ctrl + C** 复制所见文字。预览版还修复了中英文混排字距，支持常用文档字体与缺字回退。可查看[改动与实测](docs/FONT_SELECTION.md)、[验收包](https://github.com/dycx/FWMD/releases/download/v1.1.0/MoRead-v1.1.0-Windows-x64-checks.zip)和[预览版 SHA-256](dist/preview/SHA256SUMS.txt)。
+**[下载 1.1.1 预览版](https://raw.githubusercontent.com/dycx/FWMD/main/dist/preview/1.1.1/MoRead.exe)**　修复了行内代码字符右侧被遮挡的问题。按住鼠标左键拖选正文，再按 **Ctrl + C** 复制所见文字。[修复前后截图及实测](docs/INLINE_CODE.md) · [验收包](https://raw.githubusercontent.com/dycx/FWMD/main/dist/preview/1.1.1/MoRead-v1.1.1-Windows-x64-checks.zip) · [SHA-256](dist/preview/1.1.1/SHA256SUMS.txt)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/dark.png">
@@ -79,7 +79,7 @@ MB 按 1,000,000 字节计算。首屏引用依赖文末定义时，程序会尝
 
 [1.0.0 修复与验证](docs/RELEASE_1.0.md)记录这次 Windows 复测的环境、数据和未覆盖的场景。另见[功能与兼容性](docs/V1.md)、[原始实机审查](docs/V1_WINDOWS_AUDIT.md)、[规范差异](docs/CONFORMANCE.md)与[验收契约](docs/ACCEPTANCE.md)。复杂跨块嵌套、完整 HTML 布局、双向文字与部分图表仍有限制。
 
-2026-12-21 的[字体渲染专项审查](docs/FONT_RENDERING_AUDIT.md)记录了 1.0.0 的问题和选中复制诉求。1.1 预览版包含[字体与选区复测样例](docs/WINDOWS_ACCEPTANCE.md)，可以直接在解压后的目录中打开 `fonts.md` 和 `selection.md`。
+2026-12-21 的[字体渲染专项审查](docs/FONT_RENDERING_AUDIT.md)记录了 1.0.0 的问题和选中复制诉求。[1.1.0 预览版](https://github.com/dycx/FWMD/releases/tag/v1.1.0)的[字体与选区说明](docs/FONT_SELECTION.md)保留了原验证结果。最新预览版的[复测样例](docs/WINDOWS_ACCEPTANCE.md)可在解压后的目录中直接打开，包括 `fonts.md`、`selection.md` 和 `inline-code.md`。
 
 遇到排版问题时，欢迎[提交 Issue](https://github.com/dycx/FWMD/issues/new)，附上最小复现文档、预期效果、截图、Windows 版本及显示缩放比例。公开提交前请移除敏感内容。
 
