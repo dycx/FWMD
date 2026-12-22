@@ -967,7 +967,7 @@ impl App {
                     self.r.manual = false;
                 }
             } else {
-                platform::copy(url)
+                platform::follow_external(url, self.mods.shift_key())
             }
         }
     }

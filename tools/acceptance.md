@@ -12,11 +12,13 @@
 
 ## 地址与表格
 
-点击以下三处应只复制地址。可在查找框中粘贴核对。程序不应打开浏览器。
+单击前两处网址时，系统默认浏览器应打开对应网页。按住 Shift 单击可只复制网址。第三处邮箱地址只复制，不启动邮件程序。离线测试可在查找框中粘贴核对地址。
 
 1. www.example.org。
 2. (https://example.org/help(a))
 3. reader+test@example.org
+
+[Markdown 链接](https://example.org/a?x=1&y=2#part) 和 <a href="https://example.org/a?x=1&amp;y=2#part">HTML 链接</a> 指向相同页面。
 
 | 语法 | 预期 |
 | --- | ---: |

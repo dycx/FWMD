@@ -36,10 +36,10 @@ foreach ($line in Get-Content -LiteralPath (Join-Path $PSScriptRoot 'SHA256SUMS.
 }
 if ($pending.Count) { throw "Missing checksums: $pending" }
 $windowsHost = [Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT
-if ($windowsHost -and [Diagnostics.FileVersionInfo]::GetVersionInfo($reader).ProductVersion -ne '1.1.1') {
+if ($windowsHost -and [Diagnostics.FileVersionInfo]::GetVersionInfo($reader).ProductVersion -ne '1.1.2') {
     throw 'Unexpected product version'
 }
-Write-Host 'MoRead 1.1.1 - SHA-256 and PE checks OK'
+Write-Host 'MoRead 1.1.2 - SHA-256 and PE checks OK'
 if ($VerifyOnly) { return }
 if (!$windowsHost -or ![Environment]::Is64BitProcess) { throw 'Use a 64-bit Windows PowerShell console' }
 $out = Join-Path $PSScriptRoot ("results-{0}-{1}" -f (Get-Date -Format yyyyMMdd-HHmmss-fff),$PID)

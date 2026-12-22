@@ -49,6 +49,101 @@ pub fn copy(s: &str) {
         let _ = c.set_text(s);
     }
 }
+
+// Parse only after a completed click. Never pass a document-provided path,
+// command or arbitrary protocol to the OS shell.
+fn web_url(raw: &str) -> Option<url::Url> {
+    const MAX: usize = 8192;
+    if raw.len() > MAX || raw.contains(['\\', '"']) || raw.chars().any(char::is_control) {
+        return None;
+    }
+    let (scheme, tail) = raw.split_once("://")?;
+    let host = tail.split(['/', '?', '#']).next()?;
+    if !(scheme.eq_ignore_ascii_case("https") || scheme.eq_ignore_ascii_case("http"))
+        || host.is_empty()
+        || host.contains('@')
+    {
+        return None;
+    }
+    let url = url::Url::parse(raw).ok()?;
+    (url.has_host() && url.as_str().len() <= MAX).then_some(url)
+}
+
+pub fn follow_external(target: &str, copy_only: bool) {
+    if !copy_only && let Some(url) = web_url(target) {
+        if !open_web(&url) {
+            rfd::MessageDialog::new()
+                .set_title("墨阅 · 无法打开网页")
+                .set_description("请检查系统默认浏览器设置。按住 Shift 单击链接可复制地址。")
+                .set_level(rfd::MessageLevel::Warning)
+                .show();
+        }
+    } else {
+        copy(target)
+    }
+}
+
+#[cfg(windows)]
+fn open_web(url: &url::Url) -> bool {
+    use windows_sys::Win32::UI::{
+        Shell::{SEE_MASK_FLAG_NO_UI, SHELLEXECUTEINFOW, ShellExecuteExW},
+        WindowsAndMessaging::SW_SHOWNORMAL,
+    };
+    let wide: Vec<_> = url.as_str().encode_utf16().chain([0]).collect();
+    let mut info = SHELLEXECUTEINFOW {
+        cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
+        fMask: SEE_MASK_FLAG_NO_UI,
+        lpVerb: windows_sys::w!("open"),
+        lpFile: wide.as_ptr(),
+        nShow: SW_SHOWNORMAL,
+        ..Default::default()
+    };
+    // The terminated URL lives for the whole call. No command-line arguments.
+    unsafe { ShellExecuteExW(&mut info) != 0 }
+}
+
+#[cfg(target_os = "macos")]
+fn open_web(url: &url::Url) -> bool {
+    use objc2_app_kit::NSWorkspace;
+    use objc2_foundation::{NSString, NSURL};
+    NSURL::URLWithString(&NSString::from_str(url.as_str()))
+        .is_some_and(|u| NSWorkspace::sharedWorkspace().openURL(&u))
+}
+
+#[test]
+fn only_explicit_web_targets_can_reach_the_browser() {
+    for raw in [
+        "https://example.org/path?q=1&n=2#test",
+        "Http://127.0.0.1:8080/",
+        "http://[::1]:8080/",
+        "https://例子.测试/阅读",
+    ] {
+        assert!(web_url(raw).is_some(), "{raw}");
+    }
+    for raw in [
+        "mailto:a@example.org",
+        "file:///C:/test.exe",
+        "C:\\test.exe",
+        "//server/share",
+        "ftp://example.org",
+        "javascript:alert(1)",
+        "data:text/html,test",
+        "ms-settings:apps",
+        "https:example.org",
+        "http:///a",
+        "https://?",
+        "http://example.org:99999/",
+        "https://name@host.test/",
+        "http://host.test\\path",
+        "http://host/\0test",
+        "https://host.test/\" x",
+        "https://host.test/\ntest",
+        "#part",
+    ] {
+        assert!(web_url(raw).is_none(), "{raw}");
+    }
+    assert!(web_url(&format!("https://example.org/{}", "x".repeat(8192))).is_none());
+}
 #[cfg(windows)]
 pub fn file_id(f: &File) -> u64 {
     use std::os::windows::io::AsRawHandle;

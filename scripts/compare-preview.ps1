@@ -1,4 +1,4 @@
-# Compare the Windows 1.1.0 preview with this preview on the same isolated desktop.
+# Compare the Windows 1.1.1 preview with this preview on the same isolated desktop.
 $ErrorActionPreference='Stop'
 if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw "Use the Windows typography workflow on a hosted runner" }
 New-Item -ItemType Directory -Path perf | Out-Null
@@ -9,7 +9,7 @@ function Benchmark($Exe,$Name,$Sample) {
     $p=Start-Process $Exe -ArgumentList $argsList -RedirectStandardOutput $log -Wait -PassThru
     if ($p.ExitCode -ne 0 -or !(Select-String -Path $log -Pattern 'first_ms=' -Quiet)) { throw "Failed $Name" }
 }
-$exe = @{baseline='./dist/preview/MoRead.exe'; fixed='./kit/MoRead.exe'}
+$exe = @{baseline='./dist/preview/1.1.1/MoRead.exe'; fixed='./kit/MoRead.exe'}
 Benchmark $exe.fixed 'first' ''
 Benchmark $exe.baseline 'baseline-warmup' ''
 ./kit/MoRead-Corpus.exe corpus 1 --progressive

@@ -361,10 +361,42 @@ impl Flow<'_> {
             off += n as u16;
         }
     }
+    fn link_regions(&mut self, start: usize, target: &str) {
+        let mut glyphs = &self.r.glyphs[start..];
+        while let Some(first) = glyphs.first() {
+            if self.destinations + target.len() > 256 * 1024 || self.r.links.len() >= 4096 {
+                break;
+            }
+            let n = glyphs.iter().take_while(|g| g.y == first.y).count();
+            let last = &glyphs[n - 1];
+            // Do not activate a wrapped link in the empty margin after its last letter.
+            let right = (last.x + i32::from(last.width)).min(self.right);
+            self.r
+                .links
+                .push((first.x, first.y, right, target.to_owned()));
+            self.destinations += target.len();
+            glyphs = &glyphs[n..];
+        }
+    }
+    fn html_anchor(&mut self, tag: &str, pending: &mut Option<(usize, String)>) {
+        if let Some((key, attrs, _)) = html::tag(tag) {
+            if key.eq_ignore_ascii_case("a") && !tag.ends_with("/>") {
+                *pending = html::href(attrs).map(|url| (self.r.glyphs.len(), url));
+            } else if key.eq_ignore_ascii_case("/a")
+                && let Some((start, url)) = pending.take()
+            {
+                for m in &mut self.r.glyphs[start..] {
+                    m.color = 5;
+                }
+                self.link_regions(start, &url);
+            }
+        }
+    }
     fn raw_html(&mut self, source: &str, styles: &mut html::Styles) {
         let base = self.at;
         let mut s = source;
         let mut strong = false;
+        let mut anchor = None;
         while !s.is_empty() {
             if let Some(stop) = styles.skip_until.or_else(|| html::directive(s)) {
                 if let Some((_, rest)) = s.split_once(stop) {
@@ -394,6 +426,9 @@ impl Flow<'_> {
                 self.text(tag, self.color, self.style);
                 s = rest;
                 continue;
+            }
+            if styles.bits & 2 == 0 {
+                self.html_anchor(tag, &mut anchor);
             }
             if let Some(inline) = html::inline(tag) {
                 self.family = self.families.update(tag, self.fonts);
@@ -567,6 +602,7 @@ impl Flow<'_> {
         };
         let parser = Parser::new_with_broken_link_callback(t, opts, Some(cb));
         let mut link = None;
+        let mut anchor = None;
 
         let mut list = Vec::new();
         let mut quotes = Vec::new();
@@ -606,6 +642,9 @@ impl Flow<'_> {
                         }
                     }
                     Inline::Break if visible => self.nl(),
+                    Inline::Wrapper if link.is_none() && inline_styles.bits & 2 == 0 => {
+                        self.html_anchor(tag, &mut anchor);
+                    }
                     Inline::Break | Inline::Wrapper => {}
                 }
                 continue;
@@ -635,34 +674,20 @@ impl Flow<'_> {
                     );
                 }
                 E::Start(T::Strong) => self.style |= 1,
+                E::End(End::Paragraph | End::Heading(_) | End::Item) => anchor = None,
                 E::End(End::Strong) => self.style &= !1,
                 E::Start(T::Emphasis) => self.style |= 4,
                 E::End(End::Emphasis) => self.style &= !4,
                 E::Start(T::Strikethrough) => self.style |= 8,
                 E::End(End::Strikethrough) => self.style &= !8,
                 E::Start(T::Link { dest_url, .. }) => {
+                    anchor = None;
                     self.color = 5;
                     link = Some((self.r.glyphs.len(), dest_url.into_string()));
                 }
                 E::End(End::Link) => {
                     if let Some((start, s)) = link.take() {
-                        let mut glyphs = &self.r.glyphs[start..];
-                        while let Some(first) = glyphs.first() {
-                            if self.destinations + s.len() > 256 * 1024
-                                || self.r.links.len() >= 4096
-                            {
-                                break;
-                            }
-                            let n = glyphs.iter().take_while(|g| g.y == first.y).count();
-                            let right = if n == glyphs.len() {
-                                self.x
-                            } else {
-                                self.right
-                            };
-                            self.r.links.push((first.x, first.y, right, s.clone()));
-                            self.destinations += s.len();
-                            glyphs = &glyphs[n..];
-                        }
+                        self.link_regions(start, &s);
                     }
                     self.color = 2
                 }
@@ -1705,6 +1730,58 @@ mod regressions {
             d.total,
             d.index_bytes()
         );
+    }
+    #[test]
+    fn html_and_markdown_links_share_visible_hit_regions() {
+        let _session = crate::budget::reader_session();
+        let mut f = Fonts::new();
+        for (md, target) in [
+            (
+                "[网页](https://example.org/a?q=1&n=2)",
+                "https://example.org/a?q=1&n=2",
+            ),
+            (
+                "前 <a target='_blank' href='https://example.org/a?q=1&amp;n=2'><b>网页</b></a> 后",
+                "https://example.org/a?q=1&n=2",
+            ),
+            (
+                "<div><A HREF='http://example.org/'>网页</A></div>",
+                "http://example.org/",
+            ),
+            ("<a href='#part'>网页</a>", "#part"),
+            (
+                "[网页][site]\n\n[site]: https://example.org/",
+                "https://example.org/",
+            ),
+        ] {
+            let mut d = indexed(md);
+            f.cache.reset(true);
+            let r = row(&mut d, 0, &mut f, 16, 600);
+            let label: Vec<_> = r.glyphs.iter().filter(|m| "网页".contains(m.ch)).collect();
+            assert_eq!(label.len(), 2, "{md}");
+            assert!(label.iter().all(|m| m.color == 5), "{md}");
+            assert_eq!(r.links.len(), 1, "{md}");
+            assert_eq!(
+                r.links[0],
+                (
+                    label[0].x,
+                    label[0].y,
+                    label[1].x + i32::from(label[1].width),
+                    target.into()
+                ),
+                "{md}"
+            );
+        }
+        for md in [
+            "`<a href='https://example.org'>literal</a>`",
+            "<a href='https://example.org'>unclosed",
+            "<a data-href='https://example.org'>no destination</a>",
+            "![image](https://example.org/example.jpg)",
+        ] {
+            f.cache.reset(true);
+            let mut d = indexed(md);
+            assert!(row(&mut d, 0, &mut f, 16, 600).links.is_empty(), "{md}");
+        }
     }
     #[test]
     fn wrapped_link_click_targets() {

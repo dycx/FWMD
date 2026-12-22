@@ -18,6 +18,7 @@ public static class CheckSelection {
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h,out Rectangle r);
     [DllImport("user32.dll")] static extern void mouse_event(uint f,int x,int y,int data,UIntPtr extra);
+    [DllImport("user32.dll")] static extern void keybd_event(byte key,byte scan,uint flags,UIntPtr extra);
     [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr h);
     static Point Origin(IntPtr h) {
         Point p=Point.Empty;Rectangle r;
@@ -28,6 +29,13 @@ public static class CheckSelection {
         return p;
     }
     public static Point OriginForKeys(IntPtr h) {return Origin(h);}
+    public static void ShiftClick(IntPtr h,int x,int y) {
+        Origin(h);
+        keybd_event(0x10,0,0,UIntPtr.Zero);
+        try { Drag(h,x,y,x,y); }
+        finally { keybd_event(0x10,0,2,UIntPtr.Zero); }
+        Thread.Sleep(150);
+    }
     public static void Drag(IntPtr h,int x,int y,int a,int b) {
         Point p=Origin(h);
         SetCursorPos(p.X+x,p.Y+y); Thread.Sleep(90);
@@ -189,8 +197,8 @@ try {
     Verify-Cleared 'blank click'
     Drag 315 84 400 84
     Copy-Selection 'one line' "$ch AV office"
-    Drag 340 84 340 84
-    Verify 'click link' 'https://example.invalid/'
+    [CheckSelection]::ShiftClick($p.MainWindowHandle,340,84)
+    Verify 'shift-click HTTPS' 'https://example.invalid/'
     Drag 310 150 1150 184
     Save-Client $p 'table'
     Copy-Selection 'table' "A`tB`n$([char]0x7532)`ta b"
@@ -225,3 +233,60 @@ try {
     Start-Sleep -Seconds 3
     Copy-Selection 'reload' 'Updated sample'
 } finally { Stop-Reader $p }
+
+# Only the isolated test harness listens, on an ephemeral loopback port.
+# A browser must actually visit the unique path after an unmodified click.
+$listener=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0)
+$listener.Start()
+try {
+    $root="http://127.0.0.1:$($listener.LocalEndpoint.Port)"
+    $path="/read-$([Guid]::NewGuid().ToString('N'))?q=moread&n=2"
+    $url="$root$path#part"
+    $href=$url.Replace('&','&amp;')
+    @"
+[Open webpage]($url)
+
+<a href="$href">HTML link</a>
+
+$url
+
+[Email](mailto:reader@example.org)
+"@ | Set-Content -Encoding ASCII -Path browser-check.md
+    $p=[Diagnostics.Process]::Start($reader,'browser-check.md')
+    try {
+        Start-Sleep -Seconds 2
+        Save-Client $p 'web-links'
+        [Windows.Forms.Clipboard]::SetText('untouched')
+        Drag 325 84 650 84
+        Verify 'link drag' 'untouched'
+        foreach ($y in @(84,118,152)) {
+            [Windows.Forms.Clipboard]::SetText('untouched')
+            [CheckSelection]::ShiftClick($p.MainWindowHandle,339,$y)
+            Verify "copy target at y=$y" $url
+        }
+        Drag 340 186 340 186
+        Verify 'email is copy-only' 'mailto:reader@example.org'
+        if ($listener.Pending()) { throw 'Browser opened before explicit click' }
+        [Windows.Forms.Clipboard]::SetText('untouched')
+        Drag 339 84 339 84
+        $end=[DateTime]::UtcNow.AddSeconds(25)
+        $received=$false
+        while (!$received -and [DateTime]::UtcNow -lt $end) {
+            if (!$listener.Pending()) { Start-Sleep -Milliseconds 100; continue }
+            $client=$listener.AcceptTcpClient()
+            try {
+                $client.ReceiveTimeout=3000
+                $stream=$client.GetStream()
+                $inputStream=[IO.StreamReader]::new($stream)
+                $line=$inputStream.ReadLine()
+                while ($inputStream.ReadLine()) {}
+                $response=[Text.Encoding]::ASCII.GetBytes("HTTP/1.1 200 OK`r`nContent-Type: text/plain`r`nConnection: close`r`nContent-Length: 2`r`n`r`nOK")
+                $stream.Write($response,0,$response.Length)
+                $received=$line -ceq "GET $path HTTP/1.1"
+            } catch [IO.IOException] { continue }
+            finally { $client.Dispose() }
+        }
+        if (!$received) { throw 'No matching request from the default browser' }
+        Verify 'default browser GET path and query, clipboard unchanged' 'untouched'
+    } finally { Stop-Reader $p }
+} finally { $listener.Stop() }

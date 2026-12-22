@@ -1,4 +1,4 @@
-//! A small, inert subset of Markdown's HTML. No DOM, URL handling or script execution.
+//! A small subset of Markdown's HTML. No DOM, resource loading or script execution.
 use pulldown_cmark::{Event, Parser};
 
 /// Only an empty anchor on its own line can be removed from the block stream.
@@ -155,7 +155,7 @@ pub fn inline(input: &str) -> Option<Inline> {
 }
 
 // Split an inert HTML fragment without interpreting the attribute values.
-// Only allowlisted font names and image labels escape this parser.
+// A link destination is only text here. Dispatch is gated by a user click.
 pub fn tag(input: &str) -> Option<(&str, &str, &str)> {
     let input = input.strip_prefix('<')?;
     let mut quoted = None;
@@ -201,6 +201,10 @@ fn attribute<'a>(mut attrs: &'a str, name: &str) -> Option<&'a str> {
 }
 pub fn alt(attributes: &str) -> Option<&str> {
     attribute(attributes, "alt")
+}
+pub fn href(attributes: &str) -> Option<String> {
+    let raw = attribute(attributes, "href")?.trim();
+    (!raw.is_empty() && raw.len() <= 8192 && !raw.contains('\0')).then(|| raw.replace("&amp;", "&"))
 }
 
 #[derive(Default)]
