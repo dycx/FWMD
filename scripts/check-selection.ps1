@@ -124,11 +124,22 @@ function Send($Keys) {
     [Windows.Forms.SendKeys]::SendWait($Keys)
     Start-Sleep -Milliseconds 160
 }
+function Read-ClipboardText {
+    # Another Windows process can briefly own the clipboard. Retry access
+    # only, never replay the mouse or keyboard event under test.
+    for ($attempt=0; $attempt -lt 10; $attempt++) {
+        try { return [Windows.Forms.Clipboard]::GetText() }
+        catch {
+            if ($_.Exception.GetBaseException() -isnot [Runtime.InteropServices.ExternalException] -or $attempt -eq 9) { throw }
+            Start-Sleep -Milliseconds 100
+        }
+    }
+}
 function Verify($Name,$Expected) {
     # GetText can return an empty string while the other process still owns
     # the clipboard lock. Wait for publication, never repeat the input.
     for ($i=0; $i -lt 20; $i++) {
-        $t=[Windows.Forms.Clipboard]::GetText().Replace("`r`n","`n")
+        $t=(Read-ClipboardText).Replace("`r`n","`n")
         if ($t -ceq $Expected -or $Expected -ceq 'untouched') { break }
         Start-Sleep -Milliseconds 50
     }
@@ -147,7 +158,7 @@ function Verify-Cleared($Name) {
     [Windows.Forms.Clipboard]::SetText('untouched')
     Start-Sleep -Milliseconds 250
     Send '^c'
-    if (![Windows.Forms.Clipboard]::GetText().StartsWith("[$ch AV office]")) {throw "$Name did not clear selection"}
+    if (!(Read-ClipboardText).StartsWith("[$ch AV office]")) {throw "$Name did not clear selection"}
     Add-Content -Path evidence/verified.txt -Value "$Name OK"
 }
 function Drag($x,$y,$a,$b) {
@@ -264,6 +275,7 @@ $url
         Verify 'link drag' 'untouched'
         foreach ($y in @(84,118,152)) {
             [Windows.Forms.Clipboard]::SetText('untouched')
+            Start-Sleep -Milliseconds 250
             [CheckSelection]::ShiftClick($p.MainWindowHandle,339,$y)
             Verify "copy target at y=$y" $url
         }
