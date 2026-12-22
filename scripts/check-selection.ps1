@@ -45,7 +45,9 @@ public static class CheckSelection {
             for(int i=1;i<=8;i++) {
                 Origin(h);
                 SetCursorPos(p.X+x+(a-x)*i/8,p.Y+y+(b-y)*i/8);
-                Thread.Sleep(20);
+                // Let the reader consume the last cursor position before
+                // button-up, even when the hosted desktop is busy.
+                Thread.Sleep(i==8 ? 150 : 20);
             }
         } finally {mouse_event(4,0,0,0,UIntPtr.Zero);}
         Thread.Sleep(150);
@@ -196,6 +198,7 @@ try {
     Drag 650 600 650 600
     Verify-Cleared 'blank click'
     Drag 315 84 400 84
+    Save-Client $p 'one-line'
     Copy-Selection 'one line' "$ch AV office"
     [CheckSelection]::ShiftClick($p.MainWindowHandle,340,84)
     Verify 'shift-click HTTPS' 'https://example.invalid/'

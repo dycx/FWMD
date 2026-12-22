@@ -1,10 +1,16 @@
 name: Windows typography and clipboard
 on:
   workflow_dispatch:
+    inputs:
+      desktop_only:
+        description: Only run the packaged desktop interaction checks
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
   regression:
+    if: ${{ !inputs.desktop_only }}
     runs-on: windows-2025
     timeout-minutes: 20
     steps:
@@ -35,6 +41,7 @@ jobs:
           name: reader-selection
           path: evidence
   performance:
+    if: ${{ !inputs.desktop_only }}
     runs-on: windows-2025
     timeout-minutes: 15
     defaults:
