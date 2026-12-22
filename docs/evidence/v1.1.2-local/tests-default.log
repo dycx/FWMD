@@ -1,0 +1,122 @@
+    Updating crates.io index
+ Downloading crates ...
+  Downloaded form_urlencoded v1.2.3
+  Downloaded url v2.5.9
+   Compiling utf_types v1.0.0
+   Compiling writeable v0.6.4
+   Compiling litemap v0.8.3
+   Compiling icu_normalizer_data v2.4.0
+   Compiling icu_properties_data v2.4.0
+   Compiling windows-sys v0.61.2
+   Compiling zerovec-derive v0.11.7
+   Compiling displaydoc v0.2.7
+   Compiling percent-encoding v2.3.2
+   Compiling moread v1.1.2 (E:\work\FWMD)
+   Compiling form_urlencoded v1.2.3
+   Compiling utf8_iter v1.1.0
+   Compiling zerotrie v0.2.5
+   Compiling zerovec v0.11.9
+   Compiling winapi-util v0.1.11
+   Compiling tempfile v3.27.0
+   Compiling arboard v3.7.0
+   Compiling softbuffer v0.4.8
+   Compiling tinystr v0.8.5
+   Compiling potential_utf v0.1.6
+   Compiling same-file v1.0.6
+   Compiling icu_collections v2.4.0
+   Compiling walkdir v2.5.1
+   Compiling icu_locale_core v2.4.0
+   Compiling notify v8.2.2
+   Compiling icu_provider v2.4.0
+   Compiling icu_normalizer v2.4.0
+   Compiling icu_properties v2.4.0
+   Compiling idna_adapter v1.2.2
+   Compiling idna v1.1.0
+   Compiling url v2.5.9
+    Finished `release` profile [optimized] target(s) in 21.78s
+     Running unittests src\main.rs (target\release\build\moread/bcfbd100a2c9aee0\out\moread-bcfbd100a2c9aee0.exe)
+
+running 80 tests
+test ahead::footer_respects_fences_duplicates_and_cancellation ... ok
+test budget::concurrent_admission ... ok
+test budget::job_rejects_before_allocating ... ok
+test checks::acceptance_snapshot ... ignored, generate the offline Windows visual check
+test checks::bounded ... ok
+test checks::context ... ok
+test checks::html_snapshot ... ignored, extract test_md.zip as documented in README.md
+test checks::snapshot ... ignored
+test checks::spill ... ok
+test checks::utf8_split ... ok
+test gfm::boundaries ... ok
+test icon::icon_frames_match_app ... ok
+test icon::icon_preview ... ignored, writes a local multi-DPI preview
+test index::cancel_or_replace_after_prefix ... ok
+test index::html_anchor_spill_and_partial_snapshots ... ok
+test index::incremental_and_whole_indexes_agree_on_different_page_boundaries ... ok
+test index::prefix ... ok
+test layout::corpus::equiv::equivalent_markup_keeps_meaningful_differences ... ok
+test layout::corpus::generated_markers_are_not_source_text ... ok
+test layout::corpus::local_corpus ... ignored, set MOREAD_MMD to the root of the local standards corpus
+test layout::regressions::auto_targets_are_offline_and_contextual ... ok
+test layout::regressions::closing_punctuation_wraps_with_ideograph ... ok
+test layout::regressions::comment_markers_in_literals ... ok
+test layout::regressions::continuation_is_not_a_new_line ... ok
+test layout::regressions::corpus_badges_and_alerts ... ok
+test layout::regressions::corpus_typography ... ok
+test layout::regressions::escaped_table ... ok
+test layout::regressions::gfm_tagfilter_and_inert_projection ... ok
+test layout::regressions::giant_emphasis ... ok
+test layout::regressions::html_aliases_and_references_share_the_index ... ok
+test layout::regressions::html_and_markdown_links_share_visible_hit_regions ... ok
+test layout::regressions::html_code_across_slice_and_wrapped_words ... ok
+test layout::regressions::html_fixture ... ignored, extract test_md.zip as documented in README.md
+test layout::regressions::html_preserves_literal_examples_and_never_loads_remote_badges ... ok
+test layout::regressions::inert_html_wrappers_and_nested_styles ... ok
+test layout::regressions::inline_code_preserves_ink_with_and_without_highlights ... ok
+test layout::regressions::link_split_inside_label_and_definition ... ok
+test layout::regressions::list_ordinal_continues ... ok
+test layout::regressions::long_code_span_double_ticks ... ok
+test layout::regressions::nested_quote_list_restores_margins ... ok
+test layout::regressions::note_marker_split_between_scan_pages ... ok
+test layout::regressions::paged_reverse_and_eviction ... ok
+test layout::regressions::published_prefix_waits_for_definitions ... ok
+test layout::regressions::quote_list_geometry ... ok
+test layout::regressions::quote_then_task_geometry ... ok
+test layout::regressions::split_strong_opener_and_code_run ... ok
+test layout::regressions::streaming_footnote_after_multiline_code ... ok
+test layout::regressions::table_cells_only_allow_inline_syntax ... ok
+test layout::regressions::unicode_refs_and_note_order_across_blocks ... ok
+test layout::regressions::upstream ... ignored
+test layout::regressions::wrapped_link_click_targets ... ok
+test layout::selection::tests::copy_limits_and_skipped_screens_fail_closed ... ok
+test layout::selection::tests::inert_family_scope_and_fallback ... ok
+test layout::selection::tests::mixed_metrics_match_standalone_runs ... ok
+test layout::selection::tests::partial_clusters_wrap_and_wheel_extension ... ok
+test layout::selection::tests::visible_text_round_trips_reverse_drag_and_eviction ... ok
+test mailbox_coalesces_and_discards_stale_generations ... ok
+test media::tests::cold_diagram ... ignored, set MOREAD_MMD to the local standards corpus
+test media::tests::decoders_use_bounded_output ... ok
+test media::tests::graphs ... ok
+test media::tests::paths ... ok
+test media::tests::pixel_limits_and_sampling ... ok
+test media::tests::tex ... ok
+test more::distinct_tab_positions_queries_and_changed_text ... ok
+test more::drag_uses_physical_track_through_both_turns ... ok
+test more::media_resumes_once_for_the_last_viewport ... ok
+test more::paged_active_replace_keeps_visible_paragraph ... ok
+test more::quote_drag_pixels ... ignored, requires the generated mixed-01.md
+test more::retained_pixels ... ok
+test notes::numbering_budget ... ok
+test paint::tests::invalidate_hit_after_truncation ... ok
+test paint::tests::pinned_eviction_and_rejection ... ok
+test platform::atomic_replace ... ok
+test platform::only_explicit_web_targets_can_reach_the_browser ... ok
+test search::million_hits_end_window_and_cancellation ... ok
+test search::pages ... ok
+test source::reload_and_search_pin_share_quota ... ok
+test stress_tests::image_and_graphs ... ignored
+test stress_tests::thresholds ... ignored
+test ui::responsive_hit_regions ... ok
+
+test result: ok. 69 passed; 0 failed; 11 ignored; 0 measured; 0 filtered out; finished in 1.82s
+

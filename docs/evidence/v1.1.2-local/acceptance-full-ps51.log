@@ -1,0 +1,275 @@
+MoRead 1.1.2 - SHA-256 and PE checks OK
+Results: E:\work\FWMD\runs\v112-local\kit\results-20261222-223350-698-43664
+verified_files=41
+bench-blank-1
+bench-small-1
+bench-mixed-01-1
+bench-bytes-256000000-1
+bench-mixed-256-1
+bench-late-256-1
+bench-blank-2
+bench-small-2
+bench-mixed-01-2
+bench-bytes-256000000-2
+bench-mixed-256-2
+bench-late-256-2
+bench-blank-3
+bench-small-3
+bench-mixed-01-3
+bench-bytes-256000000-3
+bench-mixed-256-3
+bench-late-256-3
+bench-blank-4
+bench-small-4
+bench-mixed-01-4
+bench-bytes-256000000-4
+bench-mixed-256-4
+bench-late-256-4
+bench-blank-5
+bench-small-5
+bench-mixed-01-5
+bench-bytes-256000000-5
+bench-mixed-256-5
+bench-late-256-5
+idle-blank-1
+
+
+Count    : 32
+Average  : 
+Sum      : 
+Maximum  : 6397952
+Minimum  : 
+Property : WorkingSetPrivate
+
+Count    : 32
+Average  : 
+Sum      : 
+Maximum  : 9232384
+Minimum  : 
+Property : PrivateBytes
+
+
+
+idle-small-1
+
+
+Count    : 32
+Average  : 
+Sum      : 
+Maximum  : 7172096
+Minimum  : 
+Property : WorkingSetPrivate
+
+Count    : 32
+Average  : 
+Sum      : 
+Maximum  : 10096640
+Minimum  : 
+Property : PrivateBytes
+
+
+
+idle-mixed-01-1
+
+
+Count    : 32
+Average  : 
+Sum      : 
+Maximum  : 19550208
+Minimum  : 
+Property : WorkingSetPrivate
+
+Count    : 32
+Average  : 
+Sum      : 
+Maximum  : 22700032
+Minimum  : 
+Property : PrivateBytes
+
+
+
+idle-bytes-256000000-1
+
+
+Count    : 32
+Average  : 
+Sum      : 
+Maximum  : 7675904
+Minimum  : 
+Property : WorkingSetPrivate
+
+Count    : 32
+Average  : 
+Sum      : 
+Maximum  : 10784768
+Minimum  : 
+Property : PrivateBytes
+
+
+
+stress-tabs5-1
+stress-tabs10-1
+stress-tabs20-1
+stress-scroll-1
+idle-blank-2
+
+
+Count    : 32
+Average  : 
+Sum      : 
+Maximum  : 6430720
+Minimum  : 
+Property : WorkingSetPrivate
+
+Count    : 32
+Average  : 
+Sum      : 
+Maximum  : 9240576
+Minimum  : 
+Property : PrivateBytes
+
+
+
+idle-small-2
+
+
+Count    : 32
+Average  : 
+Sum      : 
+Maximum  : 7237632
+Minimum  : 
+Property : WorkingSetPrivate
+
+Count    : 32
+Average  : 
+Sum      : 
+Maximum  : 10174464
+Minimum  : 
+Property : PrivateBytes
+
+
+
+idle-mixed-01-2
+
+
+Count    : 32
+Average  : 
+Sum      : 
+Maximum  : 19525632
+Minimum  : 
+Property : WorkingSetPrivate
+
+Count    : 32
+Average  : 
+Sum      : 
+Maximum  : 22679552
+Minimum  : 
+Property : PrivateBytes
+
+
+
+idle-bytes-256000000-2
+
+
+Count    : 32
+Average  : 
+Sum      : 
+Maximum  : 7626752
+Minimum  : 
+Property : WorkingSetPrivate
+
+Count    : 32
+Average  : 
+Sum      : 
+Maximum  : 10719232
+Minimum  : 
+Property : PrivateBytes
+
+
+
+stress-tabs5-2
+stress-tabs10-2
+stress-tabs20-2
+stress-scroll-2
+idle-blank-3
+
+
+Count    : 32
+Average  : 
+Sum      : 
+Maximum  : 6389760
+Minimum  : 
+Property : WorkingSetPrivate
+
+Count    : 32
+Average  : 
+Sum      : 
+Maximum  : 9228288
+Minimum  : 
+Property : PrivateBytes
+
+
+
+idle-small-3
+
+
+Count    : 32
+Average  : 
+Sum      : 
+Maximum  : 7147520
+Minimum  : 
+Property : WorkingSetPrivate
+
+Count    : 32
+Average  : 
+Sum      : 
+Maximum  : 10076160
+Minimum  : 
+Property : PrivateBytes
+
+
+
+idle-mixed-01-3
+
+
+Count    : 32
+Average  : 
+Sum      : 
+Maximum  : 19628032
+Minimum  : 
+Property : WorkingSetPrivate
+
+Count    : 32
+Average  : 
+Sum      : 
+Maximum  : 22790144
+Minimum  : 
+Property : PrivateBytes
+
+
+
+idle-bytes-256000000-3
+
+
+Count    : 32
+Average  : 
+Sum      : 
+Maximum  : 7757824
+Minimum  : 
+Property : WorkingSetPrivate
+
+Count    : 32
+Average  : 
+Sum      : 
+Maximum  : 10883072
+Minimum  : 
+Property : PrivateBytes
+
+
+
+stress-tabs5-3
+stress-tabs10-3
+stress-tabs20-3
+stress-scroll-3
+Results: E:\work\FWMD\runs\v112-local\kit\results-20261222-223350-698-43664. See CHECKS.md for manual tests.
+Automated subset finished. Windows manual acceptance is still required.
