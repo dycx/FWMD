@@ -6,7 +6,7 @@
 
 **[v1.0.0 正式版](https://github.com/dycx/FWMD/releases/tag/v1.0.0)** 优化了文末引用的首屏显示和滚动换向，修复了大文件重载时跳段、跨行代码导致脚注错号的问题。日常阅读只需下载 `MoRead.exe`。
 
-**[下载 1.1.1 预览版](https://raw.githubusercontent.com/dycx/FWMD/main/dist/preview/1.1.1/MoRead.exe)**　修复了行内代码字符右侧被遮挡的问题。按住鼠标左键拖选正文，再按 **Ctrl + C** 复制所见文字。[修复前后截图及实测](docs/INLINE_CODE.md) · [验收包](https://raw.githubusercontent.com/dycx/FWMD/main/dist/preview/1.1.1/MoRead-v1.1.1-Windows-x64-checks.zip) · [SHA-256](dist/preview/1.1.1/SHA256SUMS.txt)
+**[下载 1.1.1 预览版](https://github.com/dycx/FWMD/releases/download/v1.1.1/MoRead.exe)**　修复了行内代码字符右侧被遮挡的问题。按住鼠标左键拖选正文，再按 **Ctrl + C** 复制所见文字。[修复前后截图及实测](docs/INLINE_CODE.md) · [验收包](https://github.com/dycx/FWMD/releases/download/v1.1.1/MoRead-v1.1.1-Windows-x64-checks.zip) · [SHA-256](dist/preview/1.1.1/SHA256SUMS.txt)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/dark.png">

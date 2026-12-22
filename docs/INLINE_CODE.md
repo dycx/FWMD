@@ -4,6 +4,8 @@
 
 [修复](../src/layout.rs)先画行内代码底色，再依次画搜索高亮、选区和文字。背景宽度使用排版时计算出的字形宽度，保留原有内边距。没有增加位图或更换字体。Windows x64 [预览文件与校验值](../dist/preview/1.1.1/)独立存放，保留已发布的 1.0.0 和 1.1.0 文件。
 
+2026-12-22 的 Release 附件由当前 Windows 11 x64 环境按同一份源码本地重编：`MoRead.exe` 为 14,883,328 字节，SHA-256 为 `ce0916f4f017e3fb9a8afd7ed27a5a6978ab33b8f30ee3db8fce24108b68b27e`；验收包为 6,099,531 字节，SHA-256 为 `9fdebb43632c888c571df226fa57766179a85b87dbbe505e0afa4604e7dfa075`。本地重编版通过 `cargo test --locked --release`（67 + 11 项）、生成器 3 项、`acceptance.ps1 -Full`（退出码 0，无 `issues.txt`）以及 `scripts/check-selection.ps1`（18 项交互检查通过，行内代码截断像素从 188 降到 0）。下文的 Windows 截图与性能数据来自同提交的 CI 交叉编译预览（14,867,968 字节，SHA-256 `2fdc4807df2df02c9bb42281381be899f8bcbe6ff8e902569cd3a363043a4c37`）；本地重编后重新测得的像素数据见[本地验证记录](evidence/v1.1.1-local/README.md)。
+
 ## Windows 截图验证
 
 在[托管 Windows 桌面](https://github.com/dycx/FWMD/actions/runs/51065379019)上，用相同的 [inline-code.md](../tests/inline-code.md) 比较 1.1.0 发布包与 1.1.1 预览包。桌面 1920 × 1080，客户区 1280 × 800，缩放 100%。图中第一行为 Markdown 行内代码，第二行为 HTML `<code>`。点击截图可放大。

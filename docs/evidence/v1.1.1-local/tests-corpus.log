@@ -1,0 +1,10 @@
+    Finished `release` profile [optimized] target(s) in 0.01s
+     Running unittests src\main.rs (tools\target\release\build\moread-corpus/5dc4c64c329b467d\out\moread_corpus-5dc4c64c329b467d.exe)
+
+running 3 tests
+test same_body_only_definition_offsets_differ ... ok
+test detect_changed_sample ... ok
+test deterministic ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
