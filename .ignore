@@ -1,0 +1,15 @@
+# Keep ripgrep / fd / AI code searches focused on active source and top-level docs.
+# Does not affect git or cargo. Pass --no-ignore when explicitly inspecting excluded paths.
+/docs/evidence/
+/dist/
+/vendor/
+/licenses/
+/assets/
+/runs/
+/corpus/
+/target/
+/tools/target/
+/.toolchain/
+/Cargo.lock
+/tools/Cargo.lock
+/test_md.zip
